@@ -457,8 +457,15 @@ impl<M: Module> CraneliftCodegen<M> {
             captured.push(param);
         }
 
-        for i in 0..arg_count {
-            let ty = &func.locals[i + 1].ty;
+        for (i, (decl, captured_word)) in func
+            .locals
+            .iter()
+            .skip(1)
+            .take(arg_count)
+            .zip(captured.iter())
+            .enumerate()
+        {
+            let ty = &decl.ty;
             let skipped = !ty.needs_drop()
                 || matches!(
                     super::imports::concrete_ty(ty),
@@ -477,11 +484,11 @@ impl<M: Module> CraneliftCodegen<M> {
                 let copy = builder.create_block();
                 let done = builder.create_block();
                 builder.append_block_param(done, types::I64);
-                let nonnull = builder.ins().icmp_imm(IntCC::NotEqual, captured[i], 0);
+                let nonnull = builder.ins().icmp_imm(IntCC::NotEqual, *captured_word, 0);
                 builder.ins().brif(nonnull, copy, &[], done, &[BlockArg::Value(zero)]);
                 builder.seal_block(copy);
                 builder.switch_to_block(copy);
-                let tagged = builder.ins().load(types::I64, MemFlags::new(), captured[i], 16);
+                let tagged = builder.ins().load(types::I64, MemFlags::new(), *captured_word, 16);
                 let desc = builder.ins().band_imm(tagged, !7);
                 builder.ins().jump(done, &[BlockArg::Value(desc)]);
                 builder.seal_block(done);

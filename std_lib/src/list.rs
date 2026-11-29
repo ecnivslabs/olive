@@ -1117,7 +1117,7 @@ pub extern "C" fn olive_list_extend(target: i64, source: i64) {
 
     unsafe {
         let s = &mut *(target as *mut StableVec);
-        let mut v = Vec::from_raw_parts(s.ptr, s.len as usize, s.cap as usize);
+        let mut v = Vec::from_raw_parts(s.ptr, s.len, s.cap);
         v.reserve(source_len);
         s.ptr = v.as_mut_ptr();
         s.cap = v.capacity();
