@@ -908,8 +908,10 @@ pub extern "C" fn olive_sm_poll(future: i64, output: i64) -> i64 {
         let (result, result_desc) = if f.terminal.load(Ordering::Acquire) {
             (Some(f.cached), f.result_desc)
         } else if f.cancelled.load(Ordering::Acquire) != 0
+            && f.frame != 0
             && unsafe { *(f.frame as *const i64) } != -1
         {
+            unsafe { release_captured_args(f) };
             (None, f.result_desc)
         } else {
             let poll_fn: extern "C" fn(i64) -> i64 =
@@ -1140,6 +1142,12 @@ pub extern "C" fn olive_free_future(future: i64) -> i64 {
             let f = &mut *(future as *mut OliveSmFuture);
             let cached = f.cached;
             let result_desc = f.result_desc;
+            if f.cancelled.load(Ordering::Acquire) != 0
+                && f.frame != 0
+                && *(f.frame as *const i64) != -1
+            {
+                release_captured_args(f);
+            }
             release_sm_frame(f, false);
             (cached, result_desc)
         };

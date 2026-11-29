@@ -1,6 +1,6 @@
 use crate::mir::*;
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
-use std::sync::OnceLock;
+use std::sync::Mutex;
 
 /// Static heuristic: basic-block ceiling a callee must stay under to inline.
 const DEFAULT_INLINE_THRESHOLD: usize = 100;
@@ -10,7 +10,7 @@ const HOT_INLINE_THRESHOLD: usize = 300;
 
 pub struct Inliner {
     hot_functions: HashSet<String>,
-    recursive_functions: OnceLock<HashSet<String>>,
+    recursive_functions: Mutex<Option<HashSet<String>>>,
 }
 
 impl Default for Inliner {
@@ -23,7 +23,7 @@ impl Inliner {
     pub fn new() -> Self {
         Self {
             hot_functions: HashSet::default(),
-            recursive_functions: OnceLock::new(),
+            recursive_functions: Mutex::new(None),
         }
     }
 
@@ -31,20 +31,19 @@ impl Inliner {
     pub fn with_hot_functions(hot_functions: HashSet<String>) -> Self {
         Self {
             hot_functions,
-            recursive_functions: OnceLock::new(),
+            recursive_functions: Mutex::new(None),
         }
     }
 
     /// Compute the recursion-cycle set once per optimizer run. Without this,
     /// every call site re-walks the whole call graph to ask the same question.
     pub fn prepare(&self, fn_map: &HashMap<String, MirFunction>) {
-        self.recursive_functions.get_or_init(|| {
-            fn_map
-                .keys()
-                .filter(|name| Self::reaches(name, name, fn_map))
-                .cloned()
-                .collect()
-        });
+        let recursive: HashSet<String> = fn_map
+            .keys()
+            .filter(|name| Self::reaches(name, name, fn_map))
+            .cloned()
+            .collect();
+        *self.recursive_functions.lock().unwrap() = Some(recursive);
     }
 
     fn threshold_for(&self, callee_name: &str) -> usize {
@@ -90,12 +89,15 @@ impl Inliner {
                                 // Don't inline a callee on a recursion cycle
                                 // (direct or mutual); it re-grows every pass to
                                 // the depth limit and leaves a broken body.
-                                let recursive = self
+                                let recursive = match self
                                     .recursive_functions
-                                    .get()
-                                    .map_or_else(|| Self::reaches(name, name, fn_map), |set| {
-                                        set.contains(name)
-                                    });
+                                    .lock()
+                                    .unwrap()
+                                    .as_ref()
+                                {
+                                    Some(set) => set.contains(name),
+                                    None => Self::reaches(name, name, fn_map),
+                                };
                                 if recursive {
                                     continue;
                                 }
@@ -484,11 +486,39 @@ mod tests {
             [a, b, c, plain].into_iter().map(|f| (f.name.clone(), f)).collect();
         let inliner = Inliner::new();
         inliner.prepare(&fn_map);
-        let recursive = inliner.recursive_functions.get().expect("prepared");
+        let guard = inliner.recursive_functions.lock().unwrap();
+        let recursive = guard.as_ref().expect("prepared");
         assert!(recursive.contains("a"));
         assert!(recursive.contains("b"));
         assert!(recursive.contains("c"));
         assert!(!recursive.contains("plain"));
+    }
+
+    #[test]
+    fn prepare_refreshes_cache_for_new_function_set() {
+        let call = |from: &str, to: &str| {
+            func(
+                from,
+                vec![local_decl()],
+                vec![assign(
+                    0,
+                    Rvalue::Call {
+                        func: Operand::Constant(Constant::Function(to.into())),
+                        args: vec![],
+                    },
+                )],
+                0,
+            )
+        };
+        let inliner = Inliner::new();
+        inliner.prepare(&HashMap::default());
+        let later: HashMap<String, MirFunction> = [call("loop", "loop")]
+            .into_iter()
+            .map(|f| (f.name.clone(), f))
+            .collect();
+        inliner.prepare(&later);
+        let guard = inliner.recursive_functions.lock().unwrap();
+        assert!(guard.as_ref().expect("prepared").contains("loop"));
     }
 
     #[test]

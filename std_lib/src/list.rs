@@ -1127,12 +1127,11 @@ pub extern "C" fn olive_list_extend(target: i64, source: i64) {
 
     let mut visited = rustc_hash::FxHashMap::default();
     let target_ref = unsafe { &mut *(target as *mut StableVec) };
-    for (i, w) in snapshot.as_deref().unwrap_or(unsafe {
-        std::slice::from_raw_parts(source_ptr, source_len)
-    })
-    .iter()
-    .enumerate()
-    {
+    let words: &[i64] = match &snapshot {
+        Some(snapshot) => snapshot,
+        None => unsafe { std::slice::from_raw_parts(source_ptr, source_len) },
+    };
+    for (i, w) in words.iter().enumerate() {
         let copied = crate::copy_typed::copy_any(*w, &mut visited);
         unsafe { *target_ref.ptr.add(target_len + i) = copied };
     }
