@@ -15,20 +15,31 @@ fn severity(is_error: bool) -> i64 {
 }
 
 /// Location for `span`, using its own file_id (may differ from the primary span's).
-fn location_json(output: &DiagnoseOutput, span: crate::span::Span) -> Value {
-    let (path_str, source_text) = output
+fn location_json(
+    output: &DiagnoseOutput,
+    span: crate::span::Span,
+    indices: &HashMap<usize, LineIndex>,
+) -> Value {
+    let path_str = output
         .sources
         .get(&span.file_id)
-        .cloned()
+        .map(|(path, _)| path.as_str())
         .unwrap_or_default();
-    let range = LineIndex::new(&source_text).span_to_range(span);
+    let empty = LineIndex::new("");
+    let line_index = indices.get(&span.file_id).unwrap_or(&empty);
+    let range = line_index.span_to_range(span);
     json!({
-        "uri": path_to_uri(Path::new(&path_str)),
+        "uri": path_to_uri(Path::new(path_str)),
         "range": range.to_json(),
     })
 }
 
-fn diagnostic_to_json(output: &DiagnoseOutput, d: &Diagnostic, line_index: &LineIndex) -> Value {
+fn diagnostic_to_json(
+    output: &DiagnoseOutput,
+    d: &Diagnostic,
+    line_index: &LineIndex,
+    indices: &HashMap<usize, LineIndex>,
+) -> Value {
     let range = line_index.span_to_range(d.primary_span());
     let mut message = d.headline().to_string();
     if let Some(label) = d.primary_label() {
@@ -46,7 +57,7 @@ fn diagnostic_to_json(output: &DiagnoseOutput, d: &Diagnostic, line_index: &Line
         .iter()
         .map(|(span, text)| {
             json!({
-                "location": location_json(output, *span),
+                "location": location_json(output, *span, indices),
                 "message": text,
             })
         })
@@ -67,12 +78,22 @@ fn diagnostic_to_json(output: &DiagnoseOutput, d: &Diagnostic, line_index: &Line
     obj
 }
 
-fn build_one(output: &DiagnoseOutput, file_id: usize, diags: &[&Diagnostic]) -> (String, Value) {
-    let (path_str, source_text) = output.sources.get(&file_id).cloned().unwrap_or_default();
-    let line_index = LineIndex::new(&source_text);
+fn build_one(
+    output: &DiagnoseOutput,
+    file_id: usize,
+    diags: &[&Diagnostic],
+    indices: &HashMap<usize, LineIndex>,
+) -> (String, Value) {
+    let path_str = output
+        .sources
+        .get(&file_id)
+        .map(|(path, _)| path.as_str())
+        .unwrap_or_default();
+    let empty = LineIndex::new("");
+    let line_index = indices.get(&file_id).unwrap_or(&empty);
     let items: Vec<Value> = diags
         .iter()
-        .map(|d| diagnostic_to_json(output, d, &line_index))
+        .map(|d| diagnostic_to_json(output, d, line_index, indices))
         .collect();
     let uri = path_to_uri(Path::new(&path_str));
     (uri.clone(), json!({"uri": uri, "diagnostics": items}))
@@ -84,6 +105,11 @@ pub fn publish_params(output: &DiagnoseOutput, main_path: &Path) -> Vec<(String,
     for d in &output.diagnostics {
         by_file.entry(d.primary_span().file_id).or_default().push(d);
     }
+    let indices: HashMap<usize, LineIndex> = output
+        .sources
+        .iter()
+        .map(|(&id, (_, text))| (id, LineIndex::new(text)))
+        .collect();
 
     let mut results = Vec::new();
     let mut seen = HashSet::new();
@@ -95,14 +121,14 @@ pub fn publish_params(output: &DiagnoseOutput, main_path: &Path) -> Vec<(String,
         .map(|(id, _)| *id);
     if let Some(id) = main_file_id {
         let empty: Vec<&Diagnostic> = Vec::new();
-        results.push(build_one(output, id, by_file.get(&id).unwrap_or(&empty)));
+        results.push(build_one(output, id, by_file.get(&id).unwrap_or(&empty), &indices));
         seen.insert(id);
     }
     for (&id, diags) in &by_file {
         if seen.contains(&id) {
             continue;
         }
-        results.push(build_one(output, id, diags));
+        results.push(build_one(output, id, diags, &indices));
     }
     results
 }
