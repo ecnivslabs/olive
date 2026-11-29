@@ -297,7 +297,16 @@ impl Lexer {
                     Some('t') => s.push('\t'),
                     Some('r') => s.push('\r'),
                     Some('0') => s.push('\0'),
-                    Some('\\') => s.push('\\'),
+                    Some('\\') => {
+                        // F-string tokens are re-scanned by the parser to find
+                        // field boundaries. Keep `\\` verbatim there so it is
+                        // distinct from an escaped quote; the parser collapses
+                        // it after the field split.
+                        s.push('\\');
+                        if preserve_quote_escapes {
+                            s.push('\\');
+                        }
+                    }
                     Some('\'') => {
                         if preserve_quote_escapes {
                             s.push('\\');

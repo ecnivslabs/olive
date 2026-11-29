@@ -44,13 +44,13 @@ impl Lowerer<'_> {
                 step,
             } => {
                 let mut docs = vec![
-                    self.expr(start),
+                    self.child(start, 1, false),
                     text(if *inclusive { "..=" } else { ".." }),
-                    self.expr(end),
+                    self.child(end, 1, false),
                 ];
                 if let Some(step) = step {
                     docs.push(text(" by "));
-                    docs.push(self.expr(step));
+                    docs.push(self.child(step, 1, false));
                 }
                 concat_all(docs)
             }
@@ -236,14 +236,14 @@ impl Lowerer<'_> {
         step: &Option<Box<Expr>>,
     ) -> Doc {
         let part = |this: &mut Self, p: &Option<Box<Expr>>| match p {
-            Some(e) => this.expr(e),
+            Some(e) => this.child(e, 1, false),
             None => nil(),
         };
         let s = part(self, start);
         let e = part(self, stop);
         let mut d = concat_all([s, text(":"), e]);
         if let Some(st) = step {
-            d = concat_all([d, text(":"), self.expr(st)]);
+            d = concat_all([d, text(":"), self.child(st, 1, false)]);
         }
         d
     }
@@ -259,7 +259,7 @@ impl Lowerer<'_> {
                 self.child(&c.iter, binop_prec(&BinOp::Or), false),
             ]);
             if let Some(cond) = &c.condition {
-                d = concat_all([d, text(" if "), self.expr(cond)]);
+                d = concat_all([d, text(" if "), self.child(cond, 1, false)]);
             }
         }
         d

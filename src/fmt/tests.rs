@@ -79,6 +79,19 @@ fn ternary_under_binop_keeps_ast() {
 }
 
 #[test]
+fn ternary_as_range_endpoint_keeps_ast() {
+    let src = "let z = (1 if c else 2)..10\n";
+    assert_eq!(fmt(src), "let z = (1 if c else 2)..10\n");
+    assert_eq!(canonical(src), canonical(&fmt(src)));
+}
+
+#[test]
+fn ternary_as_comprehension_guard_keeps_ast() {
+    let src = "let x = [i for i in xs if (a if c else b)]\n";
+    assert_eq!(canonical(src), canonical(&fmt(src)));
+}
+
+#[test]
 fn binary_op_spacing() {
     assert_eq!(fmt("x = 1+2*3"), "x = 1 + 2 * 3\n");
 }

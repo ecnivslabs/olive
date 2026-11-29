@@ -149,7 +149,11 @@ pub(crate) fn scan_and_tokenize_path(
                 while let Some(&c) = chars.get(*pos) {
                     *pos += 1;
                     match c {
-                        '\\' if in_str => *pos += 1,
+                        '\\' if in_str => {
+                            if *pos < chars.len() {
+                                *pos += 1;
+                            }
+                        }
                         '"' => in_str = !in_str,
                         ']' if !in_str => break,
                         _ => {}
@@ -656,6 +660,18 @@ fn apply_arith(op: ArithOp, a: Value, b: Value) -> Result<Value, String> {
                 ArithOp::Mod => Ok(Value::Float(x % y)),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trailing_backslash_in_bracket_path_does_not_panic() {
+        let chars = ['x', 's', '[', '"', '\\'];
+        let mut pos = 0;
+        let _ = scan_and_tokenize_path(&chars, &mut pos);
     }
 }
 

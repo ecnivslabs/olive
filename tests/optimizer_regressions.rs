@@ -27,6 +27,19 @@ fn self_concat_string_list_keeps_both_copies() {
 }
 
 #[test]
+fn borrowed_dict_get_concat_does_not_steal_aliased_elements() {
+    assert_both(
+        r#"fn main():
+    let mut xs = ["a"]
+    let d = {"k": xs}
+    xs = xs + d.get("k", [])
+    print(xs)
+"#,
+        "[\"a\", \"a\"]\n",
+    );
+}
+
+#[test]
 fn aliased_move_argument_keeps_parameter_order() {
     assert_both(
         r#"fn sink(a: [int], b: int, c: [int]) -> str:

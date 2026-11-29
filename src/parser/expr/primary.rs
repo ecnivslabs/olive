@@ -710,7 +710,24 @@ impl Parser {
 /// can tell a quote inside a string literal from the field's own delimiter.
 /// Literal segments no longer need the escape, so undo it here.
 fn unescape_fstring_literal(s: &str) -> String {
-    s.replace("\\'", "'").replace("\\\"", "\"")
+    let chars: Vec<char> = s.chars().collect();
+    let mut out = String::with_capacity(s.len());
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] == '\\' && i + 1 < chars.len() {
+            match chars[i + 1] {
+                '\\' | '\'' | '"' => {
+                    out.push(chars[i + 1]);
+                    i += 2;
+                    continue;
+                }
+                _ => {}
+            }
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out
 }
 
 fn split_fstring_spec(field: &str) -> (String, Option<String>) {

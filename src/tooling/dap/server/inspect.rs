@@ -231,7 +231,7 @@ pub(super) fn handle_completions(state: &ServerState, request_seq: i64, args: &V
         .get("column")
         .and_then(Value::as_i64)
         .unwrap_or(chars.len() as i64 + 1);
-    let cursor = (column - 1).clamp(0, chars.len() as i64) as usize;
+    let cursor = column.saturating_sub(1).clamp(0, chars.len() as i64) as usize;
 
     let mut prefix_start = cursor;
     while prefix_start > 0 && eval::is_ident_char(chars[prefix_start - 1]) {

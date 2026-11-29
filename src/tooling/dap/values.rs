@@ -53,7 +53,7 @@ impl VarStore {
     }
 
     fn get(&self, reference: i64) -> Option<VarNode> {
-        let idx = usize::try_from(reference - 1).ok()?;
+        let idx = usize::try_from(reference.checked_sub(1)?).ok()?;
         self.nodes.lock().unwrap().get(idx).cloned()
     }
 }

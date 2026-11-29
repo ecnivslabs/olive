@@ -339,6 +339,15 @@ impl Transform for OwnershipInference {
         // fresh against `liveness`'s original layout: reading it after a
         // pass has inserted or removed statements walks stale indices.
         for (bb_idx, bb) in func.basic_blocks.iter_mut().enumerate() {
+            let mut list_literal_origin: HashMap<Local, (usize, bool)> = HashMap::default();
+            for (pos, stmt) in bb.statements.iter().enumerate() {
+                if let StatementKind::Assign(dst, rv) = &stmt.kind {
+                    list_literal_origin.insert(
+                        *dst,
+                        (pos, matches!(rv, Rvalue::Aggregate(AggregateKind::List, _))),
+                    );
+                }
+            }
             for (idx, stmt) in bb.statements.iter_mut().enumerate() {
                 if let StatementKind::Assign(_, Rvalue::BinaryOp(op, l_op, _)) = &mut stmt.kind
                     && *op == crate::parser::BinOp::Add
@@ -354,12 +363,12 @@ impl Transform for OwnershipInference {
                 }
                 // List concat whose operands both die here reuses the left
                 // list's storage and steals the right's elements. Only rewrite
-                // when the right operand is a compiler-generated temporary:
-                // two user-visible locals can be views of the same list word
-                // (`let t = xs; xs = xs + t`), and stealing duplicate element
-                // words would double-free them. `ListAppend` builds its right
-                // operand as a private temporary, so the push rewrite still
-                // fires.
+                // when the right operand was just built by a list literal in
+                // this block: a borrowed-return call (`d.get(k)`) or a view
+                // binding (`let t = xs`) can hold the same list word as the
+                // left operand, and stealing duplicate element words would
+                // double-free them. `ListAppend` uses a private literal, so
+                // the push rewrite still fires.
                 if let StatementKind::Assign(_, Rvalue::Call { func: f, args }) = &mut stmt.kind
                     && matches!(&*f, Operand::Constant(Constant::Function(n))
                         if n == "__olive_list_concat_typed" || n == "__olive_list_concat")
@@ -371,7 +380,9 @@ impl Transform for OwnershipInference {
                         && heap[l.0]
                         && builder_owning[l.0]
                         && builder_owning[r.0]
-                        && func.locals[r.0].name.is_none()
+                        && list_literal_origin
+                            .get(&r)
+                            .is_some_and(|&(pos, is_literal)| pos < idx && is_literal)
                         && matches!(func.locals[l.0].ty, Type::List(_))
                         && matches!(func.locals[r.0].ty, Type::List(_))
                         && !liveness.live_after[bb_idx][idx + 1].contains(&l)
