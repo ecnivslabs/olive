@@ -44,10 +44,11 @@ pub(crate) fn owns_boxed(v: i64) -> bool {
             if !source.is_null() && (*source).boxed.owns_addr(v as usize) {
                 return true;
             }
-            if crate::slab::active_slab_is_global() {
-                return BOXED_SLAB.with(|sl| (*sl.get()).owns_addr(v as usize));
+            if BOXED_SLAB.with(|sl| (*sl.get()).owns_addr(v as usize)) {
+                return true;
             }
-            return crate::slab::global_boxed_owns_addr(v as usize);
+            return !crate::slab::active_slab_is_global()
+                && crate::slab::global_boxed_owns_addr(v as usize);
         }
         BOXED_SLAB.with(|sl| (*sl.get()).owns_addr(v as usize))
             || crate::slab::global_boxed_owns_addr(v as usize)
@@ -302,9 +303,13 @@ fn free_boxed_inner(ptr: i64) {
 }
 
 fn free_boxed_local(ptr: i64) {
-    with_boxed_slab(|sl| {
-        sl.free(ptr as *mut u8);
-    });
+    unsafe {
+        crate::slab::free_slot_with_owner(
+            ptr as usize,
+            |set| &raw mut (*set).boxed,
+            || BOXED_SLAB.with(|sl| sl.get()),
+        );
+    }
 }
 
 /// Borrows `v` as a heap-boxed scalar if it is one.

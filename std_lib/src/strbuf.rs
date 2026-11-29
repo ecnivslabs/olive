@@ -33,10 +33,11 @@ pub(crate) fn owns_strbuf(v: i64) -> bool {
             if !source.is_null() && (*source).strbuf.owns_addr(v as usize) {
                 return true;
             }
-            if crate::slab::active_slab_is_global() {
-                return STRBUF_SLAB.with(|sl| (*sl.get()).owns_addr(v as usize));
+            if STRBUF_SLAB.with(|sl| (*sl.get()).owns_addr(v as usize)) {
+                return true;
             }
-            return crate::slab::global_strbuf_owns_addr(v as usize);
+            return !crate::slab::active_slab_is_global()
+                && crate::slab::global_strbuf_owns_addr(v as usize);
         }
         STRBUF_SLAB.with(|sl| (*sl.get()).owns_addr(v as usize))
             || crate::slab::global_strbuf_owns_addr(v as usize)
@@ -185,14 +186,19 @@ fn free_strbuf_inner(buf_ptr: i64) -> Option<Vec<u8>> {
     if unsafe { *(buf_ptr as *const i64) } != KIND_STRBUF {
         return None;
     }
+    let slab = unsafe {
+        crate::slab::slab_for_addr(
+            buf_ptr as usize,
+            |set| &raw mut (*set).strbuf,
+            || STRBUF_SLAB.with(|sl| sl.get()),
+        )?
+    };
     let taken = unsafe {
         let sb = &mut *(buf_ptr as *mut OliveStrBuf);
         let taken = std::mem::take(&mut sb.buf);
         sb.char_count = 0;
         taken
     };
-    with_strbuf_slab(|sl| {
-        sl.free(buf_ptr as *mut u8);
-    });
+    unsafe { (*slab).free(buf_ptr as *mut u8) };
     Some(taken)
 }

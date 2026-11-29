@@ -25,6 +25,49 @@ fn allocation_wave(free: bool, typed: bool) {
 }
 
 #[test]
+fn local_list_freed_inside_escape_arena_stays_in_local_slab() {
+    let local = crate::list::list_from_vec(vec![1, 2]);
+    assert!(!chunk_is_global(local as usize));
+    with_escape_arena(|| {
+        crate::olive_free_list(local);
+        let global = crate::list::list_from_vec(vec![9]);
+        assert_ne!(
+            global, local,
+            "global arena must not recycle a local slab slot"
+        );
+        crate::olive_free_list(global);
+    });
+}
+
+#[test]
+fn local_set_freed_under_task_slab_returns_to_local_pool() {
+    let set = crate::set::olive_set_new(4);
+    assert!(!chunk_is_global(set as usize));
+    let mut slabs = SlabSet::new();
+    let previous = ACTIVE_SLABS.replace(&mut slabs);
+    crate::set::olive_free_set(set);
+    let task_set = crate::set::olive_set_new(4);
+    ACTIVE_SLABS.set(previous);
+    drop(slabs);
+    assert_ne!(task_set, set, "task arena recycled a local set slot");
+    assert!(!slot_is_live(set));
+}
+
+#[test]
+fn local_enum_freed_under_task_slab_returns_to_local_pool() {
+    let variant = crate::olive_enum_new(1, 0, 1, 0);
+    assert!(!chunk_is_global(variant as usize));
+    let mut slabs = SlabSet::new();
+    let previous = ACTIVE_SLABS.replace(&mut slabs);
+    crate::olive_free_enum(variant);
+    let task_variant = crate::olive_enum_new(1, 0, 1, 0);
+    ACTIVE_SLABS.set(previous);
+    drop(slabs);
+    assert_ne!(task_variant, variant, "task arena recycled a local enum slot");
+    assert!(!slot_is_live(variant));
+}
+
+#[test]
 fn task_teardown_releases_container_storage() {
     for free in [false, true] {
         for typed in [false, true] {

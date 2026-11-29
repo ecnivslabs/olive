@@ -127,10 +127,11 @@ pub(crate) fn owns_struct_raw(v: i64) -> bool {
             if !source.is_null() && (*source).struct_slabs.owns_addr(v as usize) {
                 return true;
             }
-            if crate::slab::active_slab_is_global() {
-                return STRUCT_SLABS.with(|sl| (*sl.get()).owns_addr(v as usize));
+            if STRUCT_SLABS.with(|sl| (*sl.get()).owns_addr(v as usize)) {
+                return true;
             }
-            return crate::slab::global_struct_raw_owns_addr(v as usize);
+            return !crate::slab::active_slab_is_global()
+                && crate::slab::global_struct_raw_owns_addr(v as usize);
         }
         STRUCT_SLABS.with(|sl| (*sl.get()).owns_addr(v as usize))
             || crate::slab::global_struct_raw_owns_addr(v as usize)
@@ -234,14 +235,16 @@ fn free_struct_slot_raw_local(ptr: i64, n_fields: i64) {
         return;
     }
     let words = n_fields as usize + 1;
-    let active = crate::slab::ACTIVE_SLABS.get();
-    if !active.is_null() {
-        unsafe { (*active).struct_slabs.free_slot(ptr, words) };
-    } else {
-        STRUCT_SLABS.with(|s| {
-            let s = unsafe { &mut *s.get() };
-            s.free_slot(ptr, words);
-        });
+    unsafe {
+        let Some(slabs) = crate::slab::owner_for_addr(
+            ptr as usize,
+            |slabs: &StructSlabs, addr| slabs.owns_addr(addr),
+            |set| &raw mut (*set).struct_slabs,
+            || STRUCT_SLABS.with(|s| s.get()),
+        ) else {
+            return;
+        };
+        (*slabs).free_slot(ptr, words);
     }
 }
 

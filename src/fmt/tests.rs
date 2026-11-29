@@ -72,6 +72,13 @@ fn empty_file() {
 }
 
 #[test]
+fn ternary_under_binop_keeps_ast() {
+    let src = "let x = (1 if c else 2) + 3\n";
+    assert_eq!(fmt(src), "let x = (1 if c else 2) + 3\n");
+    assert_eq!(canonical(src), canonical(&fmt(src)));
+}
+
+#[test]
 fn binary_op_spacing() {
     assert_eq!(fmt("x = 1+2*3"), "x = 1 + 2 * 3\n");
 }

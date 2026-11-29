@@ -240,6 +240,17 @@ impl Lexer {
         col: usize,
         start: usize,
     ) -> LexResult<Token> {
+        self.read_string_with(quote, line, col, start, false)
+    }
+
+    fn read_string_with(
+        &mut self,
+        quote: char,
+        line: usize,
+        col: usize,
+        start: usize,
+        preserve_quote_escapes: bool,
+    ) -> LexResult<Token> {
         let triple = self.peek() == Some(quote) && self.peek_next() == Some(quote);
         if triple {
             self.advance();
@@ -287,8 +298,18 @@ impl Lexer {
                     Some('r') => s.push('\r'),
                     Some('0') => s.push('\0'),
                     Some('\\') => s.push('\\'),
-                    Some('\'') => s.push('\''),
-                    Some('"') => s.push('"'),
+                    Some('\'') => {
+                        if preserve_quote_escapes {
+                            s.push('\\');
+                        }
+                        s.push('\'');
+                    }
+                    Some('"') => {
+                        if preserve_quote_escapes {
+                            s.push('\\');
+                        }
+                        s.push('"');
+                    }
                     Some('\n') => {}
                     Some('x') => {
                         let hi = self.advance();
@@ -485,7 +506,7 @@ impl Lexer {
 
         if first == 'f' && (self.peek() == Some('"') || self.peek() == Some('\'')) {
             let quote = self.advance().unwrap();
-            let mut tok = self.read_string(quote, line, col, start)?;
+            let mut tok = self.read_string_with(quote, line, col, start, true)?;
             tok.kind = TokenKind::FString;
             return Ok(tok);
         }
@@ -625,9 +646,7 @@ impl Lexer {
 
                 '.' if matches!(self.peek(), Some(c) if c.is_ascii_digit()) => {
                     let mut num = String::from("0.");
-                    while matches!(self.peek(), Some(c) if c.is_ascii_digit()) {
-                        num.push(self.advance().unwrap());
-                    }
+                    self.read_digit_run(&mut num, |c| c.is_ascii_digit());
                     if matches!(self.peek(), Some('e') | Some('E')) {
                         num.push(self.advance().unwrap());
                         if matches!(self.peek(), Some('+') | Some('-')) {
@@ -636,9 +655,7 @@ impl Lexer {
                         if !matches!(self.peek(), Some(c) if c.is_ascii_digit()) {
                             return Err(self.err("invalid scientific notation"));
                         }
-                        while matches!(self.peek(), Some(c) if c.is_ascii_digit()) {
-                            num.push(self.advance().unwrap());
-                        }
+                        self.read_digit_run(&mut num, |c| c.is_ascii_digit());
                     }
                     self.make_tok(TokenKind::Float, num, line, col, start)
                 }

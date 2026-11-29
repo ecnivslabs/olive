@@ -353,9 +353,13 @@ impl Transform for OwnershipInference {
                     moved_from.push((bb_idx, idx, l));
                 }
                 // List concat whose operands both die here reuses the left
-                // list's storage and steals the right's elements, skipping
-                // the deep copy entirely. E0500 already rejects reassigning
-                // a borrowed list, so no live view can observe the reuse.
+                // list's storage and steals the right's elements. Only rewrite
+                // when the right operand is a compiler-generated temporary:
+                // two user-visible locals can be views of the same list word
+                // (`let t = xs; xs = xs + t`), and stealing duplicate element
+                // words would double-free them. `ListAppend` builds its right
+                // operand as a private temporary, so the push rewrite still
+                // fires.
                 if let StatementKind::Assign(_, Rvalue::Call { func: f, args }) = &mut stmt.kind
                     && matches!(&*f, Operand::Constant(Constant::Function(n))
                         if n == "__olive_list_concat_typed" || n == "__olive_list_concat")
@@ -367,6 +371,7 @@ impl Transform for OwnershipInference {
                         && heap[l.0]
                         && builder_owning[l.0]
                         && builder_owning[r.0]
+                        && func.locals[r.0].name.is_none()
                         && matches!(func.locals[l.0].ty, Type::List(_))
                         && matches!(func.locals[r.0].ty, Type::List(_))
                         && !liveness.live_after[bb_idx][idx + 1].contains(&l)

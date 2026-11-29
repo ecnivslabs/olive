@@ -74,6 +74,10 @@ pub(super) fn augop_str(op: &AugOp) -> &'static str {
 /// unary and postfix groups sit above all binary operators; atoms are highest.
 pub(super) fn expr_prec(e: &Expr) -> u8 {
     match &e.kind {
+        // The conditional expression is the outermost expression form in the
+        // parser (its `else` arm recurses into `parse_expr`). Printing it at
+        // atom precedence dropped required parentheses in binop/unary contexts.
+        ExprKind::Ternary { .. } => 0,
         ExprKind::BinOp { op, .. } => binop_prec(op),
         ExprKind::UnaryOp {
             op: UnaryOp::Not, ..

@@ -1394,7 +1394,10 @@ impl<M: Module> CraneliftCodegen<M> {
         }
     }
 
-    pub(super) fn translate_operand(
+    /// Reads an operand without consuming its local. Call sites with several
+    /// operands use this so every read sees the original value, then clear
+    /// moved locals together once all values are captured.
+    pub(super) fn translate_operand_read(
         builder: &mut FunctionBuilder,
         op: &Operand,
         vars: &HashMap<Local, Variable>,
@@ -1405,13 +1408,7 @@ impl<M: Module> CraneliftCodegen<M> {
         match op {
             Operand::Copy(l) | Operand::Move(l) => {
                 let var = vars.get(l).expect("variable not found");
-                let val = builder.use_var(*var);
-                if matches!(op, Operand::Move(_)) {
-                    let var_ty = builder.func.dfg.value_type(val);
-                    let zero = super::imports::typed_zero(builder, var_ty);
-                    builder.def_var(*var, zero);
-                }
-                val
+                builder.use_var(*var)
             }
             Operand::Constant(c) => match c {
                 Constant::Int(i) => builder.ins().iconst(types::I64, *i),
@@ -1454,6 +1451,36 @@ impl<M: Module> CraneliftCodegen<M> {
                 _ => builder.ins().iconst(types::I64, 0),
             },
         }
+    }
+
+    /// Deinitializes a local that an operand moved out of. Kept separate from
+    /// the read so a statement with several operands can capture every value
+    /// before clearing any of them.
+    pub(super) fn consume_moved(
+        builder: &mut FunctionBuilder,
+        op: &Operand,
+        vars: &HashMap<Local, Variable>,
+    ) {
+        if let Operand::Move(l) = op {
+            let var = vars.get(l).expect("variable not found");
+            let current = builder.use_var(*var);
+            let var_ty = builder.func.dfg.value_type(current);
+            let zero = super::imports::typed_zero(builder, var_ty);
+            builder.def_var(*var, zero);
+        }
+    }
+
+    pub(super) fn translate_operand(
+        builder: &mut FunctionBuilder,
+        op: &Operand,
+        vars: &HashMap<Local, Variable>,
+        string_ids: &HashMap<String, DataId>,
+        module: &mut M,
+        func_ids: &HashMap<String, FuncId>,
+    ) -> Value {
+        let val = Self::translate_operand_read(builder, op, vars, string_ids, module, func_ids);
+        Self::consume_moved(builder, op, vars);
+        val
     }
 
     #[allow(clippy::too_many_arguments)]

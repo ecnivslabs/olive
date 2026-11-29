@@ -17,7 +17,58 @@ impl<M: Module> CraneliftCodegen<M> {
         func_ids: &HashMap<String, FuncId>,
         op: &Operand,
     ) -> Value {
-        let val = Self::translate_operand(builder, op, vars, string_ids, module, func_ids);
+        Self::translate_aggregate_elem_with(
+            func_mir,
+            builder,
+            vars,
+            string_ids,
+            module,
+            func_ids,
+            op,
+            true,
+        )
+    }
+
+    /// Same conversion as `translate_aggregate_elem` but leaves the local's
+    /// value intact. Used by call lowering, which clears moved locals only
+    /// after every argument has been read. The incref decision still follows
+    /// the original operand kind, so a `Move` never gains an unpaired ref.
+    pub(super) fn translate_aggregate_elem_read(
+        func_mir: &MirFunction,
+        builder: &mut FunctionBuilder,
+        vars: &HashMap<Local, Variable>,
+        string_ids: &HashMap<String, DataId>,
+        module: &mut M,
+        func_ids: &HashMap<String, FuncId>,
+        op: &Operand,
+    ) -> Value {
+        Self::translate_aggregate_elem_with(
+            func_mir,
+            builder,
+            vars,
+            string_ids,
+            module,
+            func_ids,
+            op,
+            false,
+        )
+    }
+
+    fn translate_aggregate_elem_with(
+        func_mir: &MirFunction,
+        builder: &mut FunctionBuilder,
+        vars: &HashMap<Local, Variable>,
+        string_ids: &HashMap<String, DataId>,
+        module: &mut M,
+        func_ids: &HashMap<String, FuncId>,
+        op: &Operand,
+        consume: bool,
+    ) -> Value {
+        let val = if consume {
+            Self::translate_operand(builder, op, vars, string_ids, module, func_ids)
+        } else {
+            Self::translate_operand_read(builder, op, vars, string_ids, module, func_ids)
+        };
         if let Operand::Copy(src) = op
             && func_mir.locals[src.0].ty.is_py_value()
         {

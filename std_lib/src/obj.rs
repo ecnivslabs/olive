@@ -603,10 +603,11 @@ fn obj_slab_owns(ptr: i64) -> bool {
             if !source.is_null() && (*source).obj.owns_addr(ptr as usize) {
                 return true;
             }
-            if crate::slab::active_slab_is_global() {
-                return OBJ_SLAB.with(|sl| (*sl.get()).owns_addr(ptr as usize));
+            if OBJ_SLAB.with(|sl| (*sl.get()).owns_addr(ptr as usize)) {
+                return true;
             }
-            return crate::slab::global_obj_owns_addr(ptr as usize);
+            return !crate::slab::active_slab_is_global()
+                && crate::slab::global_obj_owns_addr(ptr as usize);
         }
         OBJ_SLAB.with(|sl| (*sl.get()).owns_addr(ptr as usize))
             || crate::slab::global_obj_owns_addr(ptr as usize)
@@ -639,14 +640,11 @@ pub(crate) fn free_obj_slot_raw_with(ptr: i64, known_global: Option<bool>) {
 
 fn free_obj_slot_raw_local(ptr: i64) {
     unsafe {
-        let active = crate::slab::ACTIVE_SLABS.get();
-        if !active.is_null() {
-            (*active).obj.free(ptr as *mut u8);
-        } else {
-            OBJ_SLAB.with(|sl| {
-                (&mut *sl.get()).free(ptr as *mut u8);
-            });
-        }
+        crate::slab::free_slot_with_owner(
+            ptr as usize,
+            |set| &raw mut (*set).obj,
+            || OBJ_SLAB.with(|sl| sl.get()),
+        );
     }
 }
 

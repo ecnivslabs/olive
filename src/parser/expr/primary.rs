@@ -309,6 +309,7 @@ impl Parser {
                 if i > last_pos {
                     let s: String = chars[last_pos..i].iter().collect();
                     let s = s.replace("{{", "{").replace("}}", "}");
+                    let s = unescape_fstring_literal(&s);
                     if !s.is_empty() {
                         exprs.push(FStrPart {
                             expr: Expr::new(ExprKind::Str(s), span),
@@ -320,11 +321,25 @@ impl Parser {
                 i += 1;
                 let start_expr = i;
                 let mut brace_count = 1;
+                let mut quote = None;
+                let mut escaped = false;
                 while i < chars.len() && brace_count > 0 {
-                    if chars[i] == '{' {
-                        brace_count += 1;
-                    } else if chars[i] == '}' {
-                        brace_count -= 1;
+                    let c = chars[i];
+                    if let Some(q) = quote {
+                        if escaped {
+                            escaped = false;
+                        } else if c == '\\' {
+                            escaped = true;
+                        } else if c == q {
+                            quote = None;
+                        }
+                    } else {
+                        match c {
+                            '\'' | '"' => quote = Some(c),
+                            '{' => brace_count += 1,
+                            '}' => brace_count -= 1,
+                            _ => {}
+                        }
                     }
                     i += 1;
                 }
@@ -388,6 +403,7 @@ impl Parser {
         if last_pos < chars.len() {
             let s: String = chars[last_pos..].iter().collect();
             let s = s.replace("{{", "{").replace("}}", "}");
+            let s = unescape_fstring_literal(&s);
             if !s.is_empty() {
                 exprs.push(FStrPart {
                     expr: Expr::new(ExprKind::Str(s), span),
@@ -690,11 +706,31 @@ impl Parser {
 /// Splits an f-string field into its expression and optional format spec at the
 /// first top-level colon, leaving colons inside slices, indexes, or nested
 /// braces untouched.
+/// F-string tokens keep `\'` and `\"` escapes so replacement-field scanning
+/// can tell a quote inside a string literal from the field's own delimiter.
+/// Literal segments no longer need the escape, so undo it here.
+fn unescape_fstring_literal(s: &str) -> String {
+    s.replace("\\'", "'").replace("\\\"", "\"")
+}
+
 fn split_fstring_spec(field: &str) -> (String, Option<String>) {
     let chars: Vec<char> = field.chars().collect();
     let mut depth = 0i32;
+    let mut quote = None;
+    let mut escaped = false;
     for (i, &c) in chars.iter().enumerate() {
+        if let Some(q) = quote {
+            if escaped {
+                escaped = false;
+            } else if c == '\\' {
+                escaped = true;
+            } else if c == q {
+                quote = None;
+            }
+            continue;
+        }
         match c {
+            '\'' | '"' => quote = Some(c),
             '(' | '[' | '{' => depth += 1,
             ')' | ']' | '}' => depth -= 1,
             ':' if depth == 0 => {

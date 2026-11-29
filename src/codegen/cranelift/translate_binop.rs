@@ -69,8 +69,12 @@ impl<M: Module> CraneliftCodegen<M> {
         loc_id: Option<DataId>,
         checked: bool,
     ) -> Value {
-        let l = Self::translate_operand(builder, lhs, vars, string_ids, module, func_ids);
-        let r = Self::translate_operand(builder, rhs, vars, string_ids, module, func_ids);
+        // Capture both values before clearing moved locals: a `Move` on one
+        // operand must not zero a local the other operand still reads.
+        let l = Self::translate_operand_read(builder, lhs, vars, string_ids, module, func_ids);
+        let r = Self::translate_operand_read(builder, rhs, vars, string_ids, module, func_ids);
+        Self::consume_moved(builder, lhs, vars);
+        Self::consume_moved(builder, rhs, vars);
         let (l, r) = if let Some((target, unsigned)) = common_integer_type(func_mir, lhs, rhs)
             && !is_any_op(func_mir, lhs)
             && !is_any_op(func_mir, rhs)

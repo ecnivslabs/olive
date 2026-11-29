@@ -283,19 +283,26 @@ impl<M: Module> CraneliftCodegen<M> {
         let push_elem = matches!(func, Operand::Constant(Constant::Function(n))
             if n == "__olive_list_push")
         .then_some(1);
+        // Read every argument in signature order before clearing any moved
+        // local. Sorting the vector would break the positional ABI mapping
+        // (and the `__olive_list_push` element conversion, which is indexed by
+        // the original argument position).
         let call_args: Vec<Value> = args
             .iter()
             .enumerate()
             .map(|(i, a)| {
                 if push_elem == Some(i) {
-                    Self::translate_aggregate_elem(
+                    Self::translate_aggregate_elem_read(
                         func_mir, builder, vars, string_ids, module, func_ids, a,
                     )
                 } else {
-                    Self::translate_operand(builder, a, vars, string_ids, module, func_ids)
+                    Self::translate_operand_read(builder, a, vars, string_ids, module, func_ids)
                 }
             })
             .collect();
+        for a in args {
+            Self::consume_moved(builder, a, vars);
+        }
 
         if let Operand::Constant(Constant::Function(name)) = func {
             if let Some(&size) = c_struct_sizes.get(name.as_str()) {

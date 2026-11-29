@@ -163,11 +163,11 @@ impl Lowerer<'_> {
                 then,
                 otherwise,
             } => concat_all([
-                self.expr(then),
+                self.child(then, 1, false),
                 text(" if "),
-                self.expr(cond),
+                self.child(cond, 1, false),
                 text(" else "),
-                self.expr(otherwise),
+                self.child(otherwise, 1, false),
             ]),
             ExprKind::Lambda { params, body } => {
                 // A bare (unannotated) param list prints without parens; any

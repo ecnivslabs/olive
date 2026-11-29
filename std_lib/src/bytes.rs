@@ -32,10 +32,11 @@ pub(crate) fn owns_bytes(v: i64) -> bool {
             if !source.is_null() && (*source).bytes.owns_addr(v as usize) {
                 return true;
             }
-            if crate::slab::active_slab_is_global() {
-                return BYTES_SLAB.with(|sl| (*sl.get()).owns_addr(v as usize));
+            if BYTES_SLAB.with(|sl| (*sl.get()).owns_addr(v as usize)) {
+                return true;
             }
-            return crate::slab::global_bytes_owns_addr(v as usize);
+            return !crate::slab::active_slab_is_global()
+                && crate::slab::global_bytes_owns_addr(v as usize);
         }
         BYTES_SLAB.with(|sl| (*sl.get()).owns_addr(v as usize))
             || crate::slab::global_bytes_owns_addr(v as usize)
@@ -521,14 +522,16 @@ fn free_bytes_inner(buf: i64) -> Option<OliveBytes> {
     if unsafe { *(buf as *const i64) } != KIND_BYTES {
         return None;
     }
-    with_bytes_slab(|sl| {
-        if !sl.owns_addr(buf as usize) {
-            return None;
-        }
-        let storage = unsafe { std::ptr::replace(buf as *mut OliveBytes, OliveBytes::empty()) };
-        sl.free(buf as *mut u8);
-        Some(storage)
-    })
+    let slab = unsafe {
+        crate::slab::slab_for_addr(
+            buf as usize,
+            |set| &raw mut (*set).bytes,
+            || BYTES_SLAB.with(|sl| sl.get()),
+        )?
+    };
+    let storage = unsafe { std::ptr::replace(buf as *mut OliveBytes, OliveBytes::empty()) };
+    unsafe { (*slab).free(buf as *mut u8) };
+    Some(storage)
 }
 
 fn read_bytes<const N: usize>(buf: i64, offset: i64) -> Option<[u8; N]> {

@@ -49,10 +49,11 @@ pub(crate) fn owns_struct_box(v: i64) -> bool {
             if !source.is_null() && (*source).struct_box.owns_addr(v as usize) {
                 return true;
             }
-            if crate::slab::active_slab_is_global() {
-                return STRUCT_BOX_SLAB.with(|sl| (*sl.get()).owns_addr(v as usize));
+            if STRUCT_BOX_SLAB.with(|sl| (*sl.get()).owns_addr(v as usize)) {
+                return true;
             }
-            return crate::slab::global_struct_box_owns_addr(v as usize);
+            return !crate::slab::active_slab_is_global()
+                && crate::slab::global_struct_box_owns_addr(v as usize);
         }
         STRUCT_BOX_SLAB.with(|sl| (*sl.get()).owns_addr(v as usize))
             || crate::slab::global_struct_box_owns_addr(v as usize)
@@ -148,7 +149,13 @@ fn free_struct_box_inner(val: i64) -> Option<(i64, i64)> {
 }
 
 fn free_struct_box_local(val: i64) {
-    with_struct_box_slab(|sl| sl.free(val as *mut u8));
+    unsafe {
+        crate::slab::free_slot_with_owner(
+            val as usize,
+            |set| &raw mut (*set).struct_box,
+            || STRUCT_BOX_SLAB.with(|sl| sl.get()),
+        );
+    }
 }
 
 /// Releases just the box shell, leaving the inner struct alone. The

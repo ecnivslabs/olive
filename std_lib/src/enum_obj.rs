@@ -22,10 +22,11 @@ pub(crate) fn owns_enum(v: i64) -> bool {
             if !source.is_null() && (*source).enum_slab.owns_addr(v as usize) {
                 return true;
             }
-            if crate::slab::active_slab_is_global() {
-                return ENUM_SLAB.with(|sl| (*sl.get()).owns_addr(v as usize));
+            if ENUM_SLAB.with(|sl| (*sl.get()).owns_addr(v as usize)) {
+                return true;
             }
-            return crate::slab::global_enum_owns_addr(v as usize);
+            return !crate::slab::active_slab_is_global()
+                && crate::slab::global_enum_owns_addr(v as usize);
         }
         ENUM_SLAB.with(|sl| (*sl.get()).owns_addr(v as usize))
             || crate::slab::global_enum_owns_addr(v as usize)
@@ -230,10 +231,11 @@ fn enum_slab_owns(ptr: i64) -> bool {
             if !source.is_null() && (*source).enum_slab.owns_addr(ptr as usize) {
                 return true;
             }
-            if crate::slab::active_slab_is_global() {
-                return ENUM_SLAB.with(|sl| (*sl.get()).owns_addr(ptr as usize));
+            if ENUM_SLAB.with(|sl| (*sl.get()).owns_addr(ptr as usize)) {
+                return true;
             }
-            return crate::slab::global_enum_owns_addr(ptr as usize);
+            return !crate::slab::active_slab_is_global()
+                && crate::slab::global_enum_owns_addr(ptr as usize);
         }
         ENUM_SLAB.with(|sl| (*sl.get()).owns_addr(ptr as usize))
             || crate::slab::global_enum_owns_addr(ptr as usize)
@@ -267,14 +269,11 @@ pub(crate) fn free_enum_slot_raw_with(ptr: i64, known_global: Option<bool>) {
 
 fn free_enum_slot_raw_local(ptr: i64) {
     unsafe {
-        let active = crate::slab::ACTIVE_SLABS.get();
-        if !active.is_null() {
-            (*active).enum_slab.free(ptr as *mut u8);
-        } else {
-            ENUM_SLAB.with(|sl| {
-                (&mut *sl.get()).free(ptr as *mut u8);
-            });
-        }
+        crate::slab::free_slot_with_owner(
+            ptr as usize,
+            |set| &raw mut (*set).enum_slab,
+            || ENUM_SLAB.with(|sl| sl.get()),
+        );
     }
 }
 

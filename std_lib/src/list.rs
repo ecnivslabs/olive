@@ -38,10 +38,11 @@ pub(crate) fn owns_iter(v: i64) -> bool {
             if !source.is_null() && (*source).iter.owns_addr(v as usize) {
                 return true;
             }
-            if crate::slab::active_slab_is_global() {
-                return ITER_SLAB.with(|sl| (*sl.get()).owns_addr(v as usize));
+            if ITER_SLAB.with(|sl| (*sl.get()).owns_addr(v as usize)) {
+                return true;
             }
-            return crate::slab::global_iter_owns_addr(v as usize);
+            return !crate::slab::active_slab_is_global()
+                && crate::slab::global_iter_owns_addr(v as usize);
         }
         ITER_SLAB.with(|sl| (*sl.get()).owns_addr(v as usize))
             || crate::slab::global_iter_owns_addr(v as usize)
@@ -100,10 +101,11 @@ pub(crate) fn owns_list(v: i64) -> bool {
             if !source.is_null() && (*source).list.owns_addr(v as usize) {
                 return true;
             }
-            if crate::slab::active_slab_is_global() {
-                return LIST_SLAB.with(|sl| (*sl.get()).owns_addr(v as usize));
+            if LIST_SLAB.with(|sl| (*sl.get()).owns_addr(v as usize)) {
+                return true;
             }
-            return crate::slab::global_list_owns_addr(v as usize);
+            return !crate::slab::active_slab_is_global()
+                && crate::slab::global_list_owns_addr(v as usize);
         }
         LIST_SLAB.with(|sl| (*sl.get()).owns_addr(v as usize))
             || crate::slab::global_list_owns_addr(v as usize)
@@ -817,6 +819,10 @@ pub extern "C" fn olive_list_concat_move(l: i64, r: i64) -> i64 {
     if r == 0 {
         return l;
     }
+    debug_assert!(
+        l != r,
+        "concat_move requires two distinct lists; use olive_list_concat for aliases"
+    );
     unsafe {
         let sl = &mut *(l as *mut StableVec);
         let sr = &mut *(r as *mut StableVec);
@@ -1252,14 +1258,11 @@ pub(crate) fn free_list_slot_raw_with(ptr: i64, known_global: Option<bool>) {
 
 fn free_list_slot_raw_local(ptr: i64) {
     unsafe {
-        let active = crate::slab::ACTIVE_SLABS.get();
-        if !active.is_null() {
-            (*active).list.free(ptr as *mut u8);
-        } else {
-            LIST_SLAB.with(|sl| {
-                (&mut *sl.get()).free(ptr as *mut u8);
-            });
-        }
+        crate::slab::free_slot_with_owner(
+            ptr as usize,
+            |set| &raw mut (*set).list,
+            || LIST_SLAB.with(|sl| sl.get()),
+        );
     }
 }
 
@@ -1526,9 +1529,13 @@ pub(crate) unsafe fn free_snapshot_typed(list: i64, set_desc: i64) {
 }
 
 fn free_iter_slot_local(ptr: i64) {
-    with_iter_slab(|sl| {
-        sl.free(ptr as *mut u8);
-    });
+    unsafe {
+        crate::slab::free_slot_with_owner(
+            ptr as usize,
+            |set| &raw mut (*set).iter,
+            || ITER_SLAB.with(|sl| sl.get()),
+        );
+    }
 }
 
 #[unsafe(no_mangle)]

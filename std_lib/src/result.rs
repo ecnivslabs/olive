@@ -39,10 +39,11 @@ pub(crate) fn owns_result(v: i64) -> bool {
             if !source.is_null() && (*source).result.owns_addr(v as usize) {
                 return true;
             }
-            if crate::slab::active_slab_is_global() {
-                return RESULT_SLAB.with(|sl| (*sl.get()).owns_addr(v as usize));
+            if RESULT_SLAB.with(|sl| (*sl.get()).owns_addr(v as usize)) {
+                return true;
             }
-            return crate::slab::global_result_owns_addr(v as usize);
+            return !crate::slab::active_slab_is_global()
+                && crate::slab::global_result_owns_addr(v as usize);
         }
         RESULT_SLAB.with(|sl| (*sl.get()).owns_addr(v as usize))
             || crate::slab::global_result_owns_addr(v as usize)
@@ -112,9 +113,13 @@ fn free_result_inner(ptr: i64) -> Option<i64> {
 }
 
 fn free_result_slot_local(ptr: i64) {
-    with_result_slab(|sl| {
-        sl.free(ptr as *mut u8);
-    });
+    unsafe {
+        crate::slab::free_slot_with_owner(
+            ptr as usize,
+            |set| &raw mut (*set).result,
+            || RESULT_SLAB.with(|sl| sl.get()),
+        );
+    }
 }
 
 #[unsafe(no_mangle)]

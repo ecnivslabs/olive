@@ -3,6 +3,44 @@ mod program;
 use program::{assert_both, assert_fault_both};
 
 #[test]
+fn self_concat_string_keeps_both_copies() {
+    assert_both(
+        r#"fn main():
+    let mut s = "ab"
+    s = s + s
+    print(s)
+"#,
+        "abab\n",
+    );
+}
+
+#[test]
+fn self_concat_string_list_keeps_both_copies() {
+    assert_both(
+        r#"fn main():
+    let mut xs = ["a", "b", "c"]
+    xs = xs + xs
+    print(xs)
+"#,
+        "[\"a\", \"b\", \"c\", \"a\", \"b\", \"c\"]\n",
+    );
+}
+
+#[test]
+fn aliased_move_argument_keeps_parameter_order() {
+    assert_both(
+        r#"fn sink(a: [int], b: int, c: [int]) -> str:
+    return str(b) + ":" + str(len(c))
+
+fn main():
+    let xs = [1, 2]
+    print(sink(xs, 7, xs))
+"#,
+        "7:2\n",
+    );
+}
+
+#[test]
 fn constant_negation_of_min_does_not_abort_compiler() {
     assert_both(
         r#"fn main():

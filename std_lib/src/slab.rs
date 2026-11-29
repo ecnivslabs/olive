@@ -63,6 +63,79 @@ pub(crate) fn check_owned_live(ptr: i64, owns: impl FnOnce(i64) -> bool) -> bool
     owns(ptr) && slot_is_live(ptr)
 }
 
+/// Finds the slab set that owns `addr`, not whichever slab set is ambient.
+/// A local value dropped while a task or the global escape arena is
+/// active still belongs to its original pool; pushing it onto the active
+/// arena's free list would let a later arena allocation hand out a slot whose
+/// real owner can still retire the chunk. The lookup order matches the string
+/// free path: active arena, its source, the global arena (only when no arena
+/// lock is held), then the thread-local pool.
+pub(crate) unsafe fn owner_for_addr<T>(
+    addr: usize,
+    owns: impl Fn(&T, usize) -> bool,
+    set_of: impl Fn(*mut SlabSet) -> *mut T,
+    local: impl FnOnce() -> *mut T,
+) -> Option<*mut T> {
+    unsafe {
+        let active = ACTIVE_SLABS.get();
+        if !active.is_null() {
+            let owner = set_of(active);
+            if owns(&*owner, addr) {
+                return Some(owner);
+            }
+            let source = SOURCE_SLABS.get();
+            if !source.is_null() && source != active {
+                let owner = set_of(source);
+                if owns(&*owner, addr) {
+                    return Some(owner);
+                }
+            }
+        }
+        if !ACTIVE_GLOBAL.get() {
+            // The global arena is process-lifetime, so the pointer stays valid
+            // after the guard drops. Never take this lock while the escape
+            // arena is already active: Mutex is not reentrant.
+            let mut guard = GLOBAL_SLABS.lock().unwrap();
+            let owner = set_of(&mut *guard as *mut SlabSet);
+            if owns(&*owner, addr) {
+                return Some(owner);
+            }
+        }
+        let owner = local();
+        owns(&*owner, addr).then_some(owner)
+    }
+}
+
+pub(crate) unsafe fn slab_for_addr(
+    addr: usize,
+    slab_of: impl Fn(*mut SlabSet) -> *mut GenSlab,
+    local_slab: impl FnOnce() -> *mut GenSlab,
+) -> Option<*mut GenSlab> {
+    unsafe {
+        owner_for_addr(
+            addr,
+            |slab, addr| slab.owns_addr(addr),
+            slab_of,
+            local_slab,
+        )
+    }
+}
+
+/// Frees `addr` through the slab that owns it. See [`slab_for_addr`].
+pub(crate) unsafe fn free_slot_with_owner(
+    addr: usize,
+    slab_of: impl Fn(*mut SlabSet) -> *mut GenSlab,
+    local_slab: impl FnOnce() -> *mut GenSlab,
+) -> bool {
+    unsafe {
+        let Some(slab) = slab_for_addr(addr, slab_of, local_slab) else {
+            return false;
+        };
+        (*slab).free(addr as *mut u8);
+        true
+    }
+}
+
 pub struct GenSlab {
     free_head: *mut u64,
     bump: *mut u8,

@@ -224,6 +224,12 @@ mod lexer_tests {
     }
 
     #[test]
+    fn leading_dot_float_underscore_separators_are_stripped() {
+        assert_eq!(first_number_value(".5_0\n"), "0.50");
+        assert_eq!(first_number_value(".5e1_0\n"), "0.5e10");
+    }
+
+    #[test]
     fn underscore_span_covers_original_source_length() {
         // Span math must stay char-correct so fmt can re-slice the original
         // lexeme (including underscores) rather than the cleaned token value.
