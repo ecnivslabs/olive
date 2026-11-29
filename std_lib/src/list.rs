@@ -1098,21 +1098,45 @@ pub extern "C" fn olive_list_extend(target: i64, source: i64) {
             None,
         );
     }
-    let words: Vec<i64> = unsafe {
-        if *(source as *const i64) == KIND_SET {
-            // A set's element vector is its snapshot; read it directly.
-            let s = &*(source as *const crate::OliveHashSet);
-            std::slice::from_raw_parts(s.ptr, s.len).to_vec()
-        } else {
-            let s = &*(source as *const StableVec);
-            std::slice::from_raw_parts(s.ptr, s.len).to_vec()
-        }
+    let (source_ptr, source_len) = unsafe {
+        let s = &*(source as *const StableVec);
+        (s.ptr, s.len)
     };
-    let mut visited = rustc_hash::FxHashMap::default();
-    for w in words {
-        let copied = crate::copy_typed::copy_any(w, &mut visited);
-        crate::olive_list_append(target, copied);
+    if source_len == 0 {
+        return;
     }
+    let (target_ptr, target_len) = unsafe {
+        let s = &*(target as *const StableVec);
+        (s.ptr, s.len)
+    };
+    let snapshot = if target == source || target_ptr == source_ptr {
+        Some(unsafe { std::slice::from_raw_parts(source_ptr, source_len).to_vec() })
+    } else {
+        None
+    };
+
+    unsafe {
+        let s = &mut *(target as *mut StableVec);
+        let mut v = Vec::from_raw_parts(s.ptr, s.len as usize, s.cap as usize);
+        v.reserve(source_len);
+        s.ptr = v.as_mut_ptr();
+        s.cap = v.capacity();
+        s.len = v.len();
+        std::mem::forget(v);
+    }
+
+    let mut visited = rustc_hash::FxHashMap::default();
+    let target_ref = unsafe { &mut *(target as *mut StableVec) };
+    for (i, w) in snapshot.as_deref().unwrap_or(unsafe {
+        std::slice::from_raw_parts(source_ptr, source_len)
+    })
+    .iter()
+    .enumerate()
+    {
+        let copied = crate::copy_typed::copy_any(*w, &mut visited);
+        unsafe { *target_ref.ptr.add(target_len + i) = copied };
+    }
+    target_ref.len += source_len;
 }
 
 #[unsafe(no_mangle)]
@@ -1864,6 +1888,18 @@ mod tests {
         olive_list_extend(target, source);
         assert_eq!(olive_list_len(target), 4);
         assert_eq!(olive_list_get(target, 2), 3);
+    }
+
+    #[test]
+    fn extend_self_doubles_list() {
+        let list = make_list(&[1, 2]);
+        olive_list_extend(list, list);
+        assert_eq!(olive_list_len(list), 4);
+        assert_eq!(olive_list_get(list, 0), 1);
+        assert_eq!(olive_list_get(list, 1), 2);
+        assert_eq!(olive_list_get(list, 2), 1);
+        assert_eq!(olive_list_get(list, 3), 2);
+        olive_free_list(list);
     }
 
     #[test]
