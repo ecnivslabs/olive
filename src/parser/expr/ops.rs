@@ -344,12 +344,16 @@ impl Parser {
                 if self.peek().kind == TokenKind::Integer
                     && integer_magnitude(&self.peek().value) == Some(i64::MAX as u128 + 1)
                 {
+                    let int_tok = self.peek().clone();
                     self.advance();
-                    let literal_span = self.span_from(&start);
                     let literal_end = self.pos;
-                    let base = Expr::new(ExprKind::Integer(i64::MIN), literal_span);
-                    let operand = self.parse_power_from(base)?;
+                    let base = Expr::new(
+                        ExprKind::Integer(i64::MIN),
+                        Self::tok_span(&int_tok),
+                    );
+                    let mut operand = self.parse_power_from(base)?;
                     if self.pos == literal_end {
+                        operand.span = self.span_from(&start);
                         return Ok(operand);
                     }
                     let span = self.span_from(&start);

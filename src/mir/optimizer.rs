@@ -147,6 +147,7 @@ impl Optimizer {
             .iter()
             .map(|f| (f.name.clone(), f.clone()))
             .collect();
+        self.inliner.prepare(&fn_map);
 
         for func in functions.iter_mut() {
             let is_trivial = func.basic_blocks.len() <= 2

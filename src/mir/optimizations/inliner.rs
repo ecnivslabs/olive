@@ -1,5 +1,6 @@
 use crate::mir::*;
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
+use std::sync::OnceLock;
 
 /// Static heuristic: basic-block ceiling a callee must stay under to inline.
 const DEFAULT_INLINE_THRESHOLD: usize = 100;
@@ -9,6 +10,7 @@ const HOT_INLINE_THRESHOLD: usize = 300;
 
 pub struct Inliner {
     hot_functions: HashSet<String>,
+    recursive_functions: OnceLock<HashSet<String>>,
 }
 
 impl Default for Inliner {
@@ -21,12 +23,28 @@ impl Inliner {
     pub fn new() -> Self {
         Self {
             hot_functions: HashSet::default(),
+            recursive_functions: OnceLock::new(),
         }
     }
 
     /// Callees named here get `HOT_INLINE_THRESHOLD` instead of the default.
     pub fn with_hot_functions(hot_functions: HashSet<String>) -> Self {
-        Self { hot_functions }
+        Self {
+            hot_functions,
+            recursive_functions: OnceLock::new(),
+        }
+    }
+
+    /// Compute the recursion-cycle set once per optimizer run. Without this,
+    /// every call site re-walks the whole call graph to ask the same question.
+    pub fn prepare(&self, fn_map: &HashMap<String, MirFunction>) {
+        self.recursive_functions.get_or_init(|| {
+            fn_map
+                .keys()
+                .filter(|name| Self::reaches(name, name, fn_map))
+                .cloned()
+                .collect()
+        });
     }
 
     fn threshold_for(&self, callee_name: &str) -> usize {
@@ -72,7 +90,13 @@ impl Inliner {
                                 // Don't inline a callee on a recursion cycle
                                 // (direct or mutual); it re-grows every pass to
                                 // the depth limit and leaves a broken body.
-                                if Self::reaches(name, name, fn_map) {
+                                let recursive = self
+                                    .recursive_functions
+                                    .get()
+                                    .map_or_else(|| Self::reaches(name, name, fn_map), |set| {
+                                        set.contains(name)
+                                    });
+                                if recursive {
                                     continue;
                                 }
                                 if target_fn.basic_blocks.len() < self.threshold_for(name) {
@@ -439,6 +463,32 @@ mod tests {
             param_names: vec![],
             is_async: false,
         }
+    }
+
+    #[test]
+    fn prepare_caches_recursion_cycle_set() {
+        let call = |name: &str| {
+            assign(
+                0,
+                Rvalue::Call {
+                    func: Operand::Constant(Constant::Function(name.into())),
+                    args: vec![],
+                },
+            )
+        };
+        let a = func("a", vec![local_decl()], vec![call("b")], 0);
+        let b = func("b", vec![local_decl()], vec![call("a")], 0);
+        let c = func("c", vec![local_decl()], vec![call("c")], 0);
+        let plain = func("plain", vec![local_decl()], vec![], 0);
+        let fn_map: HashMap<String, MirFunction> =
+            [a, b, c, plain].into_iter().map(|f| (f.name.clone(), f)).collect();
+        let inliner = Inliner::new();
+        inliner.prepare(&fn_map);
+        let recursive = inliner.recursive_functions.get().expect("prepared");
+        assert!(recursive.contains("a"));
+        assert!(recursive.contains("b"));
+        assert!(recursive.contains("c"));
+        assert!(!recursive.contains("plain"));
     }
 
     #[test]

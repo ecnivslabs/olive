@@ -99,6 +99,10 @@ fn binary_op_spacing() {
 #[test]
 fn unary_minus_has_no_space() {
     assert_eq!(fmt("x = -5"), "x = -5\n");
+    let min = "x = -9223372036854775808 ** 0\n";
+    assert_eq!(fmt(min), min);
+    assert_eq!(fmt(&fmt(min)), min);
+    assert_eq!(canonical(min), canonical(&fmt(min)));
     assert_eq!(fmt("y = -a + b"), "y = -a + b\n");
 }
 
