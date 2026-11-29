@@ -1,5 +1,5 @@
 use pubgrub::{OfflineDependencyProvider, Range, resolve};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::tooling::registry::{PodVersion, fetch_versions};
 
@@ -64,6 +64,18 @@ pub async fn resolve_tree(
         }
     }
 
+    let mut prerelease_tuples = HashSet::new();
+    for req in root_deps.values() {
+        collect_prerelease_tuples(req, &mut prerelease_tuples);
+    }
+    for versions in registry_cache.values() {
+        for v in versions {
+            for dep in &v.deps {
+                collect_prerelease_tuples(&dep.req, &mut prerelease_tuples);
+            }
+        }
+    }
+
     let mut provider = OfflineDependencyProvider::<String, Range<semver::Version>>::new();
     let mut pod_versions_map: HashMap<(String, semver::Version), PodVersion> = HashMap::new();
 
@@ -73,6 +85,15 @@ pub async fn resolve_tree(
                 continue;
             }
             if let Ok(semver_parsed) = semver::Version::parse(&v.vers) {
+                if !semver_parsed.pre.is_empty()
+                    && !prerelease_tuples.contains(&(
+                        semver_parsed.major,
+                        semver_parsed.minor,
+                        semver_parsed.patch,
+                    ))
+                {
+                    continue;
+                }
                 pod_versions_map.insert((name.clone(), semver_parsed.clone()), v.clone());
 
                 let mut deps_list = Vec::new();
@@ -118,6 +139,16 @@ pub async fn resolve_tree(
     }
 }
 
+fn collect_prerelease_tuples(req: &str, out: &mut HashSet<(u64, u64, u64)>) {
+    if let Ok(requirement) = semver::VersionReq::parse(req) {
+        for cmp in &requirement.comparators {
+            if !cmp.pre.is_empty() {
+                out.insert((cmp.major, cmp.minor.unwrap_or(0), cmp.patch.unwrap_or(0)));
+            }
+        }
+    }
+}
+
 fn parse_range(req: &str) -> Range<semver::Version> {
     use semver::{Op, Version, VersionReq};
     use std::ops::Bound;
@@ -138,41 +169,63 @@ fn parse_range(req: &str) -> Range<semver::Version> {
             cmp.patch.unwrap_or(0),
         );
         lower.pre = cmp.pre.clone();
-        let upper = |major: u64, minor: u64, patch: u64| {
-            Version::new(major, minor, patch)
+        let upper = |major: u64, minor: u64, patch: u64| Version::new(major, minor, patch);
+        // semver treats `>I.J` as `>=I.(J+1).0` and `<=I.J` as `<I.(J+1).0`.
+        let next_partial = || {
+            if cmp.patch.is_some() {
+                upper(
+                    cmp.major,
+                    cmp.minor.unwrap_or(0),
+                    cmp.patch.unwrap().saturating_add(1),
+                )
+            } else if let Some(minor) = cmp.minor {
+                upper(cmp.major, minor.saturating_add(1), 0)
+            } else {
+                upper(cmp.major.saturating_add(1), 0, 0)
+            }
         };
         let range = match cmp.op {
+            Op::Greater if cmp.patch.is_none() => {
+                Range::from_range_bounds((Bound::Included(next_partial()), Bound::Unbounded))
+            }
             Op::Greater => {
                 Range::from_range_bounds((Bound::Excluded(lower), Bound::Unbounded))
             }
             Op::GreaterEq => Range::from_range_bounds((Bound::Included(lower), Bound::Unbounded)),
             Op::Less => Range::from_range_bounds((Bound::Unbounded, Bound::Excluded(lower))),
+            Op::LessEq if cmp.patch.is_none() => {
+                Range::from_range_bounds((Bound::Unbounded, Bound::Excluded(next_partial())))
+            }
             Op::LessEq => Range::from_range_bounds((Bound::Unbounded, Bound::Included(lower))),
             Op::Exact | Op::Wildcard => {
                 let end = if cmp.patch.is_some() {
                     Bound::Included(lower.clone())
                 } else if cmp.minor.is_some() {
-                    Bound::Excluded(upper(cmp.major, cmp.minor.unwrap() + 1, 0))
+                    Bound::Excluded(upper(cmp.major, cmp.minor.unwrap().saturating_add(1), 0))
                 } else {
-                    Bound::Excluded(upper(cmp.major + 1, 0, 0))
+                    Bound::Excluded(upper(cmp.major.saturating_add(1), 0, 0))
                 };
                 Range::from_range_bounds((Bound::Included(lower), end))
             }
             Op::Tilde => {
                 let end = if cmp.minor.is_some() {
-                    Bound::Excluded(upper(cmp.major, cmp.minor.unwrap() + 1, 0))
+                    Bound::Excluded(upper(cmp.major, cmp.minor.unwrap().saturating_add(1), 0))
                 } else {
-                    Bound::Excluded(upper(cmp.major + 1, 0, 0))
+                    Bound::Excluded(upper(cmp.major.saturating_add(1), 0, 0))
                 };
                 Range::from_range_bounds((Bound::Included(lower), end))
             }
             Op::Caret => {
                 let end = if cmp.major > 0 {
-                    upper(cmp.major + 1, 0, 0)
-                } else if cmp.minor.unwrap_or(0) > 0 {
-                    upper(0, cmp.minor.unwrap() + 1, 0)
+                    upper(cmp.major.saturating_add(1), 0, 0)
+                } else if cmp.minor.is_none() {
+                    upper(1, 0, 0)
+                } else if cmp.minor.unwrap() > 0 {
+                    upper(0, cmp.minor.unwrap().saturating_add(1), 0)
+                } else if cmp.patch.is_none() {
+                    upper(0, 1, 0)
                 } else {
-                    upper(0, 0, cmp.patch.unwrap_or(0) + 1)
+                    upper(0, 0, cmp.patch.unwrap().saturating_add(1))
                 };
                 Range::from_range_bounds((Bound::Included(lower), Bound::Excluded(end)))
             }
@@ -224,6 +277,31 @@ mod tests {
         let r = parse_range("^1.2.3");
         assert!(r.contains(&semver::Version::new(1, 9, 0)));
         assert!(!r.contains(&semver::Version::new(2, 0, 0)));
+    }
+
+    #[test]
+    fn parse_range_zero_major_caret_is_bounded_by_cargo_rules() {
+        assert!(parse_range("^0").contains(&semver::Version::new(0, 9, 0)));
+        assert!(parse_range("^0.0").contains(&semver::Version::new(0, 0, 2)));
+        assert!(!parse_range("^0").contains(&semver::Version::new(1, 0, 0)));
+        assert!(!parse_range("^0.0").contains(&semver::Version::new(0, 1, 0)));
+    }
+
+    #[test]
+    fn parse_range_partial_greater_and_less_equal_follow_semver() {
+        let greater = parse_range(">1.2");
+        assert!(greater.contains(&semver::Version::new(1, 3, 0)));
+        assert!(!greater.contains(&semver::Version::new(1, 2, 7)));
+        let less_equal = parse_range("<=1.2");
+        assert!(less_equal.contains(&semver::Version::new(1, 2, 7)));
+        assert!(!less_equal.contains(&semver::Version::new(1, 3, 0)));
+    }
+
+    #[test]
+    fn collect_prerelease_tuples_tracks_allowed_versions() {
+        let mut tuples = HashSet::new();
+        collect_prerelease_tuples("^1.2.3-alpha.1", &mut tuples);
+        assert!(tuples.contains(&(1, 2, 3)));
     }
 
     #[test]

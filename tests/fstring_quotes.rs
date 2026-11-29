@@ -10,7 +10,9 @@ fn quoted_braces_and_colons_inside_fstring_fields() {
     print(f"{ 'a:b' }")
     print(f"{ 'it\'s' }")
     print(f"{ 'it\'s' :>10 }")
+    print(f"\x5c'")
+    print(f"\x5c\x5c")
 "#,
-        "}\na:b\nit's\n      it's\n",
+        "}\na:b\nit's\n      it's\n\\'\n\\\\\n",
     );
 }

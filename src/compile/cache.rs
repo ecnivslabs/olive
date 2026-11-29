@@ -28,14 +28,18 @@ pub(crate) fn toolchain_fingerprint() -> u64 {
         };
         let mut hasher = rustc_hash::FxHasher::default();
         meta.len().hash(&mut hasher);
+        // Match the old `bytes.chunks(1 << 16)` call sequence exactly: short
+        // reads must not change the fingerprint.
         let mut reader = BufReader::with_capacity(1 << 16, file);
         let mut buf = [0u8; 1 << 16];
-        loop {
-            let read = reader.read(&mut buf).unwrap_or(0);
-            if read == 0 {
-                break;
+        let mut remaining = meta.len();
+        while remaining > 0 {
+            let chunk = remaining.min((1 << 16) as u64) as usize;
+            if reader.read_exact(&mut buf[..chunk]).is_err() {
+                return 0;
             }
-            hasher.write(&buf[..read]);
+            hasher.write(&buf[..chunk]);
+            remaining -= chunk as u64;
         }
         hasher.finish()
     })

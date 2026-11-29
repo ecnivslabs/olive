@@ -58,20 +58,8 @@ pub fn run_dap() {
                 break;
             }
         };
-        let handled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            handle_message(&mut state, msg)
-        }));
-        match handled {
-            Ok(keep_running) => {
-                if !keep_running {
-                    break;
-                }
-            }
-            Err(_) => {
-                // A malformed request must not take down the debug server;
-                // the protocol has no way to recover from a dead peer.
-                eprintln!("pit dap: recovered from a malformed request");
-            }
+        if !handle_message(&mut state, msg) {
+            break;
         }
     }
 

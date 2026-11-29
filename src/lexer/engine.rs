@@ -327,7 +327,13 @@ impl Lexer {
                             hi.and_then(|c| c.to_digit(16)),
                             lo.and_then(|c| c.to_digit(16)),
                         ) {
-                            (Some(h), Some(l)) => s.push(((h * 16 + l) as u8) as char),
+                            (Some(h), Some(l)) => {
+                                let ch = ((h * 16 + l) as u8) as char;
+                                s.push(ch);
+                                if preserve_quote_escapes && ch == '\\' {
+                                    s.push('\\');
+                                }
+                            }
                             _ => {
                                 return Err(LexError {
                                     message: "invalid `\\x` escape: expected two hex digits".into(),
@@ -353,7 +359,12 @@ impl Lexer {
                             }
                         }
                         match u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32) {
-                            Some(ch) => s.push(ch),
+                            Some(ch) => {
+                                s.push(ch);
+                                if preserve_quote_escapes && ch == '\\' {
+                                    s.push('\\');
+                                }
+                            }
                             None => {
                                 return Err(LexError {
                                     message: "invalid `\\u{...}` escape: expected a Unicode scalar"

@@ -738,10 +738,11 @@ mod tests {
 
     #[test]
     fn compute_source_hash_detects_content_change_with_same_mtime() {
+        static UNIQUE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let dir = std::env::temp_dir().join(format!(
             "olive_source_hash_{}_{}",
             std::process::id(),
-            std::thread::current().name().unwrap_or("test")
+            UNIQUE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
