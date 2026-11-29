@@ -1,4 +1,5 @@
 use super::super::{Parser, ast::*, error::ParseResult};
+use super::primary::integer_magnitude;
 use crate::lexer::TokenKind;
 
 impl Parser {
@@ -340,6 +341,13 @@ impl Parser {
             }
             TokenKind::Minus => {
                 self.advance();
+                if self.peek().kind == TokenKind::Integer
+                    && integer_magnitude(&self.peek().value) == Some(i64::MAX as u128 + 1)
+                {
+                    self.advance();
+                    let span = self.span_from(&start);
+                    return Ok(Expr::new(ExprKind::Integer(i64::MIN), span));
+                }
                 let operand = self.parse_unary()?;
                 let span = self.span_from(&start);
                 Ok(Expr::new(

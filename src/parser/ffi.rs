@@ -78,13 +78,24 @@ impl Parser {
             false
         };
         let int_tok = self.expect(TokenKind::Integer)?;
-        let raw: i64 = int_tok.value.parse().map_err(|_| {
+        let magnitude: u128 = int_tok.value.parse().map_err(|_| {
             self.err_at(
                 &int_tok,
                 format!("invalid integer constant `{}`", int_tok.value),
             )
         })?;
-        let value = if negative { -raw } else { raw };
+        let invalid = || {
+            self.err_at(
+                &int_tok,
+                format!("invalid integer constant `{}`", int_tok.value),
+            )
+        };
+        let value = if negative && magnitude == i64::MAX as u128 + 1 {
+            i64::MIN
+        } else {
+            let value = i64::try_from(magnitude).map_err(|_| invalid())?;
+            if negative { -value } else { value }
+        };
         self.eat_stmt_end()?;
         Ok(FfiConstDef { name, value })
     }
@@ -261,6 +272,13 @@ mod tests {
         let mut p = make_parser("const MIN = -50\n");
         let def = p.parse_ffi_const_def().expect("parse failed");
         assert_eq!(def.value, -50);
+    }
+
+    #[test]
+    fn parse_ffi_const_min() {
+        let mut p = make_parser("const MIN = -9223372036854775808\n");
+        let def = p.parse_ffi_const_def().expect("parse failed");
+        assert_eq!(def.value, i64::MIN);
     }
 
     #[test]

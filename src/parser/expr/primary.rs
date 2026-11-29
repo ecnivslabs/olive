@@ -414,7 +414,22 @@ impl Parser {
 
         Ok(Expr::new(ExprKind::FStr(exprs), span))
     }
+}
 
+pub(crate) fn integer_magnitude(value: &str) -> Option<u128> {
+    let (radix, digits) = if value.starts_with("0x") || value.starts_with("0X") {
+        (16, &value[2..])
+    } else if value.starts_with("0o") || value.starts_with("0O") {
+        (8, &value[2..])
+    } else if value.starts_with("0b") || value.starts_with("0B") {
+        (2, &value[2..])
+    } else {
+        (10, value)
+    };
+    u128::from_str_radix(digits, radix).ok()
+}
+
+impl Parser {
     pub(crate) fn parse_primary(&mut self) -> ParseResult<Expr> {
         let tok = self.peek().clone();
         let start = Span {
