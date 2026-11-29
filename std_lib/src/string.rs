@@ -897,8 +897,7 @@ pub extern "C" fn olive_str_chars(s: i64) -> i64 {
     if s == 0 {
         return crate::list::olive_list_new(0);
     }
-    let lossy = String::from_utf8_lossy(olive_str_to_bytes(s));
-    let text: &str = &lossy;
+    let text = olive_str_from_ptr(s);
     let list = crate::list::olive_list_new(text.chars().count() as i64);
     let mut buf = [0u8; 4];
     for (i, c) in text.chars().enumerate() {
