@@ -96,11 +96,19 @@ impl Redirect {
     /// last write-end reference (fd 1/2 themselves) is what unblocks the
     /// pump threads' read loop with EOF, so join only after the `dup2`s.
     pub fn restore(mut self) {
-        unsafe {
-            libc::dup2(self.saved_stdout, 1);
-            libc::dup2(self.saved_stderr, 2);
-            libc::close(self.saved_stdout);
-            libc::close(self.saved_stderr);
+        self.restore_inner();
+    }
+
+    fn restore_inner(&mut self) {
+        if self.saved_stdout >= 0 {
+            unsafe {
+                libc::dup2(self.saved_stdout, 1);
+                libc::dup2(self.saved_stderr, 2);
+                libc::close(self.saved_stdout);
+                libc::close(self.saved_stderr);
+            }
+            self.saved_stdout = -1;
+            self.saved_stderr = -1;
         }
         if let Some(h) = self.stdout_pump.take() {
             let _ = h.join();
@@ -108,6 +116,12 @@ impl Redirect {
         if let Some(h) = self.stderr_pump.take() {
             let _ = h.join();
         }
+    }
+}
+
+impl Drop for Redirect {
+    fn drop(&mut self) {
+        self.restore_inner();
     }
 }
 

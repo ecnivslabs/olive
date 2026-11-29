@@ -983,12 +983,12 @@ pub extern "C" fn olive_list_repeat(ptr: i64, n: i64) -> i64 {
             .unwrap_or_else(|| crate::panic::abort("list repeat overflows length", None)),
     );
     let ov = unsafe { &mut *(out as *mut StableVec) };
+    let total = ov.len;
+    let src = unsafe { std::slice::from_raw_parts(v.ptr, v.len) };
+    let dst = unsafe { std::slice::from_raw_parts_mut(ov.ptr, total) };
     for rep in 0..n as usize {
-        for i in 0..v.len {
-            unsafe {
-                *ov.ptr.add(rep * v.len + i) = *v.ptr.add(i);
-            }
-        }
+        let start = rep * v.len;
+        dst[start..start + v.len].copy_from_slice(src);
     }
     out
 }

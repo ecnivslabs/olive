@@ -1,6 +1,7 @@
 use super::linker::{compute_source_hash, ensure_dir};
 use super::loader::{self, collect_source_files};
 use std::hash::{Hash, Hasher};
+use std::io::{BufReader, Read};
 use std::sync::OnceLock;
 use std::{collections::HashSet, fs, path::Path};
 
@@ -19,13 +20,22 @@ pub(crate) fn toolchain_fingerprint() -> u64 {
         let Ok(exe) = std::env::current_exe() else {
             return 0;
         };
-        let Ok(bytes) = fs::read(&exe) else {
+        let Ok(meta) = fs::metadata(&exe) else {
+            return 0;
+        };
+        let Ok(file) = fs::File::open(&exe) else {
             return 0;
         };
         let mut hasher = rustc_hash::FxHasher::default();
-        bytes.len().hash(&mut hasher);
-        for chunk in bytes.chunks(1 << 16) {
-            hasher.write(chunk);
+        meta.len().hash(&mut hasher);
+        let mut reader = BufReader::with_capacity(1 << 16, file);
+        let mut buf = [0u8; 1 << 16];
+        loop {
+            let read = reader.read(&mut buf).unwrap_or(0);
+            if read == 0 {
+                break;
+            }
+            hasher.write(&buf[..read]);
         }
         hasher.finish()
     })

@@ -448,7 +448,16 @@ pub extern "C" fn olive_str_contains(s: i64, needle: i64) -> i64 {
     // match is exactly a character-substring match, with no owned copies.
     let hay = olive_str_to_bytes(s);
     let pat = olive_str_to_bytes(needle);
-    (pat.is_empty() || hay.windows(pat.len()).any(|w| w == pat)) as i64
+    if pat.is_empty() {
+        return 1;
+    }
+    // `str::contains` uses a skipping search; the byte-window fallback keeps
+    // foreign non-UTF-8 buffers working with the same byte semantics.
+    if let (Ok(hay), Ok(pat)) = (std::str::from_utf8(hay), std::str::from_utf8(pat)) {
+        hay.contains(pat) as i64
+    } else {
+        hay.windows(pat.len()).any(|w| w == pat) as i64
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -863,7 +872,7 @@ pub extern "C" fn olive_str_char_count(s: i64) -> i64 {
     if s == 0 {
         return 0;
     }
-    olive_str_from_ptr(s).chars().count() as i64
+    String::from_utf8_lossy(olive_str_to_bytes(s)).chars().count() as i64
 }
 
 #[unsafe(no_mangle)]
@@ -872,7 +881,7 @@ pub extern "C" fn olive_str_is_ascii(s: i64) -> i64 {
     if s == 0 {
         return 1;
     }
-    if olive_str_from_ptr(s).is_ascii() {
+    if olive_str_to_bytes(s).is_ascii() {
         1
     } else {
         0

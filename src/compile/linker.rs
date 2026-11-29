@@ -37,10 +37,18 @@ pub fn compute_source_hash(files: &[String]) -> u64 {
     let mut hasher = FxHasher::default();
     for path in &sorted {
         path.hash(&mut hasher);
-        if let Ok(meta) = fs::metadata(path)
-            && let Ok(mtime) = meta.modified()
-        {
-            mtime.hash(&mut hasher);
+        // Cargo-style mtime fingerprints miss an edit that preserves the
+        // timestamp (`cp -p`, `touch -r`, restored checkouts). Hash the bytes
+        // so a stale binary can never be reported as up to date.
+        match fs::read(path) {
+            Ok(bytes) => hasher.write(&bytes),
+            Err(_) => {
+                if let Ok(meta) = fs::metadata(path)
+                    && let Ok(mtime) = meta.modified()
+                {
+                    mtime.hash(&mut hasher);
+                }
+            }
         }
     }
     hasher.finish()
@@ -726,6 +734,38 @@ mod tests {
         let a = vec!["x.liv".to_string()];
         let b = vec!["y.liv".to_string()];
         assert_ne!(compute_source_hash(&a), compute_source_hash(&b));
+    }
+
+    #[test]
+    fn compute_source_hash_detects_content_change_with_same_mtime() {
+        let dir = std::env::temp_dir().join(format!(
+            "olive_source_hash_{}_{}",
+            std::process::id(),
+            std::thread::current().name().unwrap_or("test")
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("main.liv");
+        fs::write(&path, b"print(1)\n").unwrap();
+        let stamp = std::time::UNIX_EPOCH;
+        fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(stamp)
+            .unwrap();
+        let files = vec![path.to_string_lossy().into_owned()];
+        let before = compute_source_hash(&files);
+        fs::write(&path, b"print(2)\n").unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(stamp)
+            .unwrap();
+        let after = compute_source_hash(&files);
+        let _ = fs::remove_dir_all(&dir);
+        assert_ne!(before, after, "content change must invalidate the cache");
     }
 
     #[test]
