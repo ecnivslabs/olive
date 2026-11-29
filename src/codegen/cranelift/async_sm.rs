@@ -1,6 +1,7 @@
 use super::imports::{cl_type, type_descriptor};
 use super::{CraneliftCodegen, KIND_SM_FUTURE, POLL_PENDING, SmAwaitPoint};
 use crate::mir::{Constant, Local, MirFunction, Operand, StatementKind, TerminatorKind};
+use cranelift::codegen::ir::BlockArg;
 use cranelift::prelude::*;
 use cranelift_module::{FuncId, Module};
 use rustc_hash::FxHashMap as HashMap;
@@ -448,10 +449,12 @@ impl<M: Module> CraneliftCodegen<M> {
         let zero = builder.ins().iconst(types::I64, 0);
         builder.ins().store(mf, zero, frame_ptr, 0);
 
+        let mut captured = Vec::with_capacity(arg_count);
         for (i, &param) in params.iter().enumerate() {
             let param = self.capture_async_arg(&mut builder, param, &func.locals[i + 1].ty);
             let offset = ((i + 3) * 8) as i32;
             builder.ins().store(mf, param, frame_ptr, offset);
+            captured.push(param);
         }
 
         for i in 0..arg_count {
@@ -464,6 +467,26 @@ impl<M: Module> CraneliftCodegen<M> {
                 );
             let desc_word = if skipped {
                 zero
+            } else if matches!(
+                super::imports::concrete_ty(ty),
+                crate::semantic::types::Type::Fn(..)
+            ) {
+                // A closure carries its free descriptor at offset 16. The
+                // static Type::Fn descriptor is D_INT, which would skip the
+                // capture entirely during cancellation cleanup.
+                let copy = builder.create_block();
+                let done = builder.create_block();
+                builder.append_block_param(done, types::I64);
+                let nonnull = builder.ins().icmp_imm(IntCC::NotEqual, captured[i], 0);
+                builder.ins().brif(nonnull, copy, &[], done, &[BlockArg::Value(zero)]);
+                builder.seal_block(copy);
+                builder.switch_to_block(copy);
+                let tagged = builder.ins().load(types::I64, MemFlags::new(), captured[i], 16);
+                let desc = builder.ins().band_imm(tagged, !7);
+                builder.ins().jump(done, &[BlockArg::Value(desc)]);
+                builder.seal_block(done);
+                builder.switch_to_block(done);
+                builder.block_params(done)[0]
             } else {
                 let desc = type_descriptor(
                     ty,
