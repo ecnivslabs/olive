@@ -119,13 +119,67 @@ pub async fn resolve_tree(
 }
 
 fn parse_range(req: &str) -> Range<semver::Version> {
+    use semver::{Op, Version, VersionReq};
+    use std::ops::Bound;
+
     if req == "*" || req == "latest" {
         return Range::full();
     }
-    if let Ok(v) = semver::Version::parse(req) {
+    if let Ok(v) = Version::parse(req) {
         return Range::singleton(v);
     }
-    Range::full()
+    let Ok(requirement) = VersionReq::parse(req) else {
+        return Range::full();
+    };
+    requirement.comparators.iter().fold(Range::full(), |acc, cmp| {
+        let mut lower = Version::new(
+            cmp.major,
+            cmp.minor.unwrap_or(0),
+            cmp.patch.unwrap_or(0),
+        );
+        lower.pre = cmp.pre.clone();
+        let upper = |major: u64, minor: u64, patch: u64| {
+            Version::new(major, minor, patch)
+        };
+        let range = match cmp.op {
+            Op::Greater => {
+                Range::from_range_bounds((Bound::Excluded(lower), Bound::Unbounded))
+            }
+            Op::GreaterEq => Range::from_range_bounds((Bound::Included(lower), Bound::Unbounded)),
+            Op::Less => Range::from_range_bounds((Bound::Unbounded, Bound::Excluded(lower))),
+            Op::LessEq => Range::from_range_bounds((Bound::Unbounded, Bound::Included(lower))),
+            Op::Exact | Op::Wildcard => {
+                let end = if cmp.patch.is_some() {
+                    Bound::Included(lower.clone())
+                } else if cmp.minor.is_some() {
+                    Bound::Excluded(upper(cmp.major, cmp.minor.unwrap() + 1, 0))
+                } else {
+                    Bound::Excluded(upper(cmp.major + 1, 0, 0))
+                };
+                Range::from_range_bounds((Bound::Included(lower), end))
+            }
+            Op::Tilde => {
+                let end = if cmp.minor.is_some() {
+                    Bound::Excluded(upper(cmp.major, cmp.minor.unwrap() + 1, 0))
+                } else {
+                    Bound::Excluded(upper(cmp.major + 1, 0, 0))
+                };
+                Range::from_range_bounds((Bound::Included(lower), end))
+            }
+            Op::Caret => {
+                let end = if cmp.major > 0 {
+                    upper(cmp.major + 1, 0, 0)
+                } else if cmp.minor.unwrap_or(0) > 0 {
+                    upper(0, cmp.minor.unwrap() + 1, 0)
+                } else {
+                    upper(0, 0, cmp.patch.unwrap_or(0) + 1)
+                };
+                Range::from_range_bounds((Bound::Included(lower), Bound::Excluded(end)))
+            }
+            _ => Range::full(),
+        };
+        acc.intersection(&range)
+    })
 }
 
 #[cfg(test)]
@@ -158,9 +212,26 @@ mod tests {
     }
 
     #[test]
-    fn parse_range_partial_version_falls_back_to_full() {
+    fn parse_range_partial_version_is_caret_bounded() {
         let r = parse_range("1.2");
-        assert_eq!(r, Range::full());
+        assert_ne!(r, Range::full());
+        assert!(r.contains(&semver::Version::new(1, 9, 0)));
+        assert!(!r.contains(&semver::Version::new(2, 0, 0)));
+    }
+
+    #[test]
+    fn parse_range_caret_is_bounded() {
+        let r = parse_range("^1.2.3");
+        assert!(r.contains(&semver::Version::new(1, 9, 0)));
+        assert!(!r.contains(&semver::Version::new(2, 0, 0)));
+    }
+
+    #[test]
+    fn parse_range_and_comparators_intersect() {
+        let r = parse_range(">=1.0.0, <2.0.0");
+        assert!(r.contains(&semver::Version::new(1, 9, 0)));
+        assert!(!r.contains(&semver::Version::new(2, 0, 0)));
+        assert!(!r.contains(&semver::Version::new(0, 9, 0)));
     }
 
     #[test]
