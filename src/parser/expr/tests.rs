@@ -56,6 +56,32 @@ fn parse_unary_neg() {
 }
 
 #[test]
+fn min_literal_power_binds_after_unary_minus() {
+    let mut p = make_parser("-9223372036854775808 ** 0\n");
+    let expr = p.parse_expr().expect("parse failed");
+    assert!(matches!(
+        expr.kind,
+        ExprKind::UnaryOp {
+            op: UnaryOp::Neg,
+            ref operand,
+        } if matches!(operand.kind, ExprKind::BinOp { op: BinOp::Pow, .. })
+    ));
+}
+
+#[test]
+fn min_literal_postfix_parses() {
+    let mut p = make_parser("-9223372036854775808.foo\n");
+    let expr = p.parse_expr().expect("parse failed");
+    assert!(matches!(
+        expr.kind,
+        ExprKind::UnaryOp {
+            op: UnaryOp::Neg,
+            ref operand,
+        } if matches!(operand.kind, ExprKind::Attr { .. })
+    ));
+}
+
+#[test]
 fn parse_unary_not() {
     let mut p = make_parser("not x\n");
     let expr = p.parse_expr().expect("parse failed");

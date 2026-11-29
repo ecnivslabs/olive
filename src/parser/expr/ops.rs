@@ -345,8 +345,21 @@ impl Parser {
                     && integer_magnitude(&self.peek().value) == Some(i64::MAX as u128 + 1)
                 {
                     self.advance();
+                    let literal_span = self.span_from(&start);
+                    let literal_end = self.pos;
+                    let base = Expr::new(ExprKind::Integer(i64::MIN), literal_span);
+                    let operand = self.parse_power_from(base)?;
+                    if self.pos == literal_end {
+                        return Ok(operand);
+                    }
                     let span = self.span_from(&start);
-                    return Ok(Expr::new(ExprKind::Integer(i64::MIN), span));
+                    return Ok(Expr::new(
+                        ExprKind::UnaryOp {
+                            op: UnaryOp::Neg,
+                            operand: Box::new(operand),
+                        },
+                        span,
+                    ));
                 }
                 let operand = self.parse_unary()?;
                 let span = self.span_from(&start);
@@ -376,6 +389,11 @@ impl Parser {
 
     pub(crate) fn parse_power(&mut self) -> ParseResult<Expr> {
         let base = self.parse_postfix()?;
+        self.parse_power_from(base)
+    }
+
+    fn parse_power_from(&mut self, base: Expr) -> ParseResult<Expr> {
+        let base = self.parse_postfix_from(base)?;
         if self.peek().kind == TokenKind::DoubleStar {
             self.advance();
             let exp = self.enter_nested(|p| p.parse_unary())?;

@@ -3,7 +3,11 @@ use crate::lexer::{Token, TokenKind};
 
 impl Parser {
     pub(crate) fn parse_postfix(&mut self) -> ParseResult<Expr> {
-        let mut expr = self.parse_primary()?;
+        let expr = self.parse_primary()?;
+        self.parse_postfix_from(expr)
+    }
+
+    pub(crate) fn parse_postfix_from(&mut self, mut expr: Expr) -> ParseResult<Expr> {
         loop {
             match self.peek().kind {
                 TokenKind::Dot | TokenKind::DoubleColon

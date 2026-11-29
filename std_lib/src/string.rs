@@ -120,8 +120,37 @@ fn str_char_at(s: i64, i: i64, loc: i64, checked: bool) -> i64 {
         }
         return 0;
     }
-    let text = olive_str_from_ptr(s);
-    let char_len = text.chars().count() as i64;
+    let bytes = olive_str_to_bytes(s);
+    let ch = if bytes.is_ascii() {
+        let char_len = bytes.len() as i64;
+        let Some(idx) = char_index(i, char_len, loc, checked) else {
+            return 0;
+        };
+        bytes[idx] as char
+    } else {
+        // `from_utf8_lossy` borrows valid UTF-8. Only malformed input, which
+        // already had replacement-character semantics, needs an allocation.
+        let lossy = String::from_utf8_lossy(bytes);
+        let text: &str = &lossy;
+        let char_len = text.chars().count() as i64;
+        let Some(idx) = char_index(i, char_len, loc, checked) else {
+            return 0;
+        };
+        let byte_idx = text
+            .char_indices()
+            .nth(idx)
+            .map(|(byte, _)| byte)
+            .unwrap_or(text.len());
+        text[byte_idx..].chars().next().unwrap_or('\0')
+    };
+    if ch.is_ascii() {
+        char_str(ch as u8)
+    } else {
+        olive_str_internal(&ch.to_string())
+    }
+}
+
+fn char_index(i: i64, char_len: i64, loc: i64, checked: bool) -> Option<usize> {
     let idx = if i < 0 {
         i.checked_add(char_len).unwrap_or(i)
     } else {
@@ -131,19 +160,9 @@ fn str_char_at(s: i64, i: i64, loc: i64, checked: bool) -> i64 {
         if checked {
             crate::panic::olive_bounds_fail(i, char_len, loc);
         }
-        return 0;
+        return None;
     }
-    let byte_idx = text
-        .char_indices()
-        .nth(idx as usize)
-        .map(|(byte, _)| byte)
-        .unwrap_or(text.len());
-    let ch = text[byte_idx..].chars().next().unwrap_or('\0');
-    if ch.is_ascii() {
-        char_str(ch as u8)
-    } else {
-        olive_str_internal(&ch.to_string())
-    }
+    Some(idx as usize)
 }
 
 /// Interned single-byte strings, NUL-terminated like any literal. Indexing
@@ -331,6 +350,31 @@ mod get_checked_tests {
         let s = olive_str_internal("xyz");
         assert_eq!(olive_str_from_ptr(olive_str_get_checked(s, 0, 0)), "x");
         assert_eq!(olive_str_from_ptr(olive_str_get_checked(s, 2, 0)), "z");
+    }
+
+    #[test]
+    fn unicode_index_returns_whole_scalar() {
+        let s = olive_str_internal("a\u{00e9}\u{1f600}");
+        assert_eq!(olive_str_from_ptr(olive_str_get_checked(s, 1, 0)), "\u{00e9}");
+        assert_eq!(olive_str_from_ptr(olive_str_get_checked(s, 2, 0)), "\u{1f600}");
+        assert_eq!(olive_str_from_ptr(olive_str_get_checked(s, -1, 0)), "\u{1f600}");
+        crate::olive_free_str(s);
+    }
+
+    #[test]
+    fn invalid_utf8_index_uses_replacement_chars() {
+        let s = crate::string_slab::str_alloc(&[0xff, 0xfe]);
+        assert_eq!(olive_str_char_count(s), 2);
+        assert_eq!(
+            olive_str_from_ptr(olive_str_get_checked(s, 0, 0)),
+            "\u{fffd}"
+        );
+        assert_eq!(
+            olive_str_from_ptr(olive_str_get_checked(s, -1, 0)),
+            "\u{fffd}"
+        );
+        assert_eq!(olive_str_get(s, 2), 0);
+        crate::olive_free_str(s);
     }
 }
 
@@ -853,7 +897,8 @@ pub extern "C" fn olive_str_chars(s: i64) -> i64 {
     if s == 0 {
         return crate::list::olive_list_new(0);
     }
-    let text = olive_str_from_ptr(s);
+    let lossy = String::from_utf8_lossy(olive_str_to_bytes(s));
+    let text: &str = &lossy;
     let list = crate::list::olive_list_new(text.chars().count() as i64);
     let mut buf = [0u8; 4];
     for (i, c) in text.chars().enumerate() {

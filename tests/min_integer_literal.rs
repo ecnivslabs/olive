@@ -15,6 +15,16 @@ fn decimal_min_integer_literal() {
 }
 
 #[test]
+fn min_integer_literal_power_keeps_unary_precedence() {
+    assert_both(
+        r#"fn main():
+    print(-9223372036854775808 ** 0)
+"#,
+        "-1\n",
+    );
+}
+
+#[test]
 fn radix_and_separated_min_integer_literals() {
     assert_both(
         r#"fn main():
