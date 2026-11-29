@@ -254,12 +254,37 @@ fn task_cancelled(task: &Arc<OliveTask>) -> bool {
         != 0
 }
 
+unsafe fn release_captured_args(sf: &OliveSmFuture) {
+    let count = sf.arg_count as usize;
+    if count == 0 || sf.frame == 0 {
+        return;
+    }
+    let frame_size = sf.frame_size as usize;
+    if frame_size < count * 8 + 24 {
+        return;
+    }
+    let descriptors = sf.frame + (frame_size - count * 8) as i64;
+    for i in 0..count {
+        let desc = unsafe { *((descriptors + (i * 8) as i64) as *const i64) };
+        let slot = sf.frame + ((i + 3) * 8) as i64;
+        let word = unsafe { *(slot as *const i64) };
+        if desc != 0 && word != 0 {
+            unsafe {
+                crate::free_typed::olive_free_typed(word, desc);
+                *(slot as *mut i64) = 0;
+            }
+        }
+    }
+}
+
 fn complete_cancelled(ex: &Arc<OliveExecutor>, task: &Arc<OliveTask>) -> DriveOutcome {
     unregister_from_child(ex, task);
     if let Some(child) = task.pending_child.lock().unwrap().take() {
         release_child_pin(ex, &child);
     }
-    let frame = unsafe { &*(task.sm_future as *const OliveSmFuture) }.frame;
+    let sf = unsafe { &*(task.sm_future as *const OliveSmFuture) };
+    unsafe { release_captured_args(sf) };
+    let frame = sf.frame;
     if frame != 0 {
         unsafe {
             *(frame as *mut i64) = -1;
@@ -633,12 +658,17 @@ struct OliveSmFuture {
     cached: i64,
     terminal: AtomicBool,
     poll_lock: AtomicBool,
+    /// Number of captured parameter words in the state-machine frame. Each
+    /// has a matching type descriptor appended after the frame's locals, so
+    /// cancellation can release captures that the poll body never reached.
+    arg_count: u16,
 }
 
 const _: () = {
     assert!(std::mem::size_of::<OliveSmFuture>() == 64);
     assert!(std::mem::offset_of!(OliveSmFuture, terminal) == 56);
     assert!(std::mem::offset_of!(OliveSmFuture, poll_lock) == 57);
+    assert!(std::mem::offset_of!(OliveSmFuture, arg_count) == 58);
 };
 
 /// Allocation counters for state machine frames and handles, backing the
@@ -1362,6 +1392,7 @@ pub extern "C" fn olive_gather(futures_list: i64) -> i64 {
                 cached: 0,
                 terminal: AtomicBool::new(false),
                 poll_lock: AtomicBool::new(false),
+                arg_count: 0,
             },
         );
     }
@@ -1481,6 +1512,7 @@ pub extern "C" fn olive_select(futures_list: i64) -> i64 {
                 cached: 0,
                 terminal: AtomicBool::new(false),
                 poll_lock: AtomicBool::new(false),
+                arg_count: 0,
             },
         );
     }
@@ -1621,6 +1653,34 @@ pub extern "C" fn olive_pool_run_sync(fn_ptr: i64, arg: i64) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cancelled_captured_arg_is_released() {
+        let desc = [crate::format::D_STR];
+        let word = crate::string_slab::str_alloc(b"captured");
+        let generation = crate::string_slab::olive_str_gen_of(word);
+        let frame_size = 40i64;
+        let frame = olive_sm_alloc(frame_size);
+        unsafe {
+            *((frame + 24) as *mut i64) = word;
+            *((frame + 32) as *mut i64) = desc.as_ptr() as i64;
+        }
+        let sf = OliveSmFuture {
+            kind: KIND_SM_FUTURE,
+            poll_fn: 0,
+            frame,
+            cancelled: AtomicI64::new(0),
+            result_desc: 0,
+            frame_size,
+            cached: 0,
+            terminal: AtomicBool::new(false),
+            poll_lock: AtomicBool::new(false),
+            arg_count: 1,
+        };
+        unsafe { release_captured_args(&sf) };
+        assert_eq!(crate::string_slab::olive_str_gen_stale(word, generation), 1);
+        olive_sm_free(frame, frame_size);
+    }
 
     #[test]
     fn pool_size_positive() {

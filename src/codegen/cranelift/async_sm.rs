@@ -413,7 +413,11 @@ impl<M: Module> CraneliftCodegen<M> {
         let poll_name = format!("{}__sm_poll", func.name);
         let poll_fn_id = *self.func_ids.get(&poll_name).expect("missing func");
         let num_locals = func.locals.len();
-        let frame_size = ((num_locals + 2) * 8) as i64;
+        let arg_count = func.arg_count;
+        // One trailing word per parameter holds its drop descriptor. Cancellation
+        // skips the poll body, so the runtime uses these to release captures it
+        // relocated into the process-lifetime arena at call time.
+        let frame_size = ((num_locals + 2 + arg_count) * 8) as i64;
 
         let mut ctx = self.module.make_context();
         for i in 0..func.arg_count {
@@ -450,6 +454,32 @@ impl<M: Module> CraneliftCodegen<M> {
             builder.ins().store(mf, param, frame_ptr, offset);
         }
 
+        for i in 0..arg_count {
+            let ty = &func.locals[i + 1].ty;
+            let skipped = !ty.needs_drop()
+                || matches!(
+                    super::imports::concrete_ty(ty),
+                    crate::semantic::types::Type::Struct(name, _, _)
+                        if self.c_struct_names.contains(name)
+                );
+            let desc_word = if skipped {
+                zero
+            } else {
+                let desc = type_descriptor(
+                    ty,
+                    &self.struct_fields,
+                    &self.field_types,
+                    &self.enum_defs,
+                );
+                self.intern_attr_string(&desc);
+                let data_id = self.string_ids[&desc];
+                super::setup::strings::literal_body(&mut builder, &mut self.module, data_id)
+            };
+            builder
+                .ins()
+                .store(mf, desc_word, frame_ptr, ((num_locals + 2 + i) * 8) as i32);
+        }
+
         let future_sz = builder.ins().iconst(types::I64, 64);
         let fut_call = builder.ins().call(alloc_ref, &[future_sz]);
         let fut_ptr = builder.inst_results(fut_call)[0];
@@ -477,6 +507,8 @@ impl<M: Module> CraneliftCodegen<M> {
         let zero_flag = builder.ins().iconst(types::I8, 0);
         builder.ins().store(mf, zero_flag, fut_ptr, 56);
         builder.ins().store(mf, zero_flag, fut_ptr, 57);
+        let count_val = builder.ins().iconst(types::I16, arg_count as i64);
+        builder.ins().store(mf, count_val, fut_ptr, 58);
 
         builder.ins().return_(&[fut_ptr]);
         builder.finalize();

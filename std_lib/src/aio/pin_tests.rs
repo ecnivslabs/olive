@@ -21,6 +21,7 @@ fn test_future(frame: i64, locked: bool) -> OliveSmFuture {
         cached: 0,
         terminal: AtomicBool::new(false),
         poll_lock: AtomicBool::new(locked),
+        arg_count: 0,
     }
 }
 

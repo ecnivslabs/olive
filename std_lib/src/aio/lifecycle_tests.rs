@@ -21,6 +21,7 @@ fn contended_poll_does_not_release_another_drivers_lock() {
         cached: 0,
         terminal: AtomicBool::new(false),
         poll_lock: AtomicBool::new(false),
+        arg_count: 0,
     };
     let ptr = &future as *const OliveSmFuture as i64;
     let guard = try_acquire_sm_poll(ptr).unwrap();
@@ -54,6 +55,7 @@ fn check_child_lifetime(state: ChildState) {
         cached: 0,
         terminal: AtomicBool::new(false),
         poll_lock: AtomicBool::new(false),
+        arg_count: 0,
     };
     let mut parent_frame = [0, &child_future as *const OliveSmFuture as i64];
     let parent_future = OliveSmFuture {
@@ -66,6 +68,7 @@ fn check_child_lifetime(state: ChildState) {
         cached: 0,
         terminal: AtomicBool::new(false),
         poll_lock: AtomicBool::new(false),
+        arg_count: 0,
     };
     let parent = executor_get_or_create_task(&ex, &parent_future as *const OliveSmFuture as i64);
     let child = executor_get_or_create_task(&ex, &child_future as *const OliveSmFuture as i64);
@@ -135,6 +138,7 @@ fn freed_completed_child_survives_until_parent_consumes_it() {
         cached: 0,
         terminal: AtomicBool::new(false),
         poll_lock: AtomicBool::new(false),
+        arg_count: 0,
     };
     let mut parent_frame = [0, &child_future as *const OliveSmFuture as i64];
     let parent_future = OliveSmFuture {
@@ -147,6 +151,7 @@ fn freed_completed_child_survives_until_parent_consumes_it() {
         cached: 0,
         terminal: AtomicBool::new(false),
         poll_lock: AtomicBool::new(false),
+        arg_count: 0,
     };
     let parent = executor_get_or_create_task(&ex, &parent_future as *const OliveSmFuture as i64);
     let child = executor_get_or_create_task(&ex, &child_future as *const OliveSmFuture as i64);
@@ -272,6 +277,7 @@ fn completed_state_machine_releases_the_original_escape_allocation() {
         cached: 0,
         terminal: AtomicBool::new(false),
         poll_lock: AtomicBool::new(false),
+        arg_count: 0,
     };
     let ex = Arc::new(OliveExecutor {
         ready: Mutex::new(VecDeque::new()),
@@ -306,6 +312,7 @@ fn completion_owns_result_after_future_release() {
         cached: 0,
         terminal: AtomicBool::new(false),
         poll_lock: AtomicBool::new(false),
+        arg_count: 0,
     };
     let future_ptr = &mut future as *mut OliveSmFuture as i64;
     let ex = test_executor();
@@ -418,6 +425,7 @@ fn pending_combinators_park_instead_of_requeueing() {
                     cached: 0,
                     terminal: AtomicBool::new(false),
                     poll_lock: AtomicBool::new(false),
+        arg_count: 0,
                 },
             );
         }
@@ -480,6 +488,7 @@ fn plain_future_combinators_rerun_after_waiting() {
         cached: 0,
         terminal: AtomicBool::new(false),
         poll_lock: AtomicBool::new(false),
+        arg_count: 0,
     };
     let parent = executor_get_or_create_task(&ex, &parent_future as *const OliveSmFuture as i64);
     let child = olive_make_future(0);
@@ -584,6 +593,7 @@ fn direct_and_executor_polls_have_single_driver() {
                 cached: 0,
                 terminal: AtomicBool::new(false),
                 poll_lock: AtomicBool::new(false),
+        arg_count: 0,
             },
         );
     }
@@ -651,6 +661,7 @@ fn direct_poll_publishes_registered_task() {
                 cached: 0,
                 terminal: AtomicBool::new(false),
                 poll_lock: AtomicBool::new(false),
+        arg_count: 0,
             },
         );
     }
@@ -688,6 +699,7 @@ fn cancel_before_first_poll_runs_no_poll() {
         cached: 0,
         terminal: AtomicBool::new(false),
         poll_lock: AtomicBool::new(false),
+        arg_count: 0,
     };
     let future_ptr = &mut future as *mut OliveSmFuture as i64;
     let ex = test_executor();
@@ -715,6 +727,7 @@ fn cancel_after_suspension_runs_no_second_poll() {
         cached: 0,
         terminal: AtomicBool::new(false),
         poll_lock: AtomicBool::new(false),
+        arg_count: 0,
     };
     let future_ptr = &mut future as *mut OliveSmFuture as i64;
     let ex = test_executor();
@@ -742,6 +755,7 @@ fn cancel_notifies_waiter_with_zero() {
         cached: 0,
         terminal: AtomicBool::new(false),
         poll_lock: AtomicBool::new(false),
+        arg_count: 0,
     };
     let child_ptr = &mut child_future as *mut OliveSmFuture as i64;
     let mut parent_frame = [0, child_ptr];
@@ -755,6 +769,7 @@ fn cancel_notifies_waiter_with_zero() {
         cached: 0,
         terminal: AtomicBool::new(false),
         poll_lock: AtomicBool::new(false),
+        arg_count: 0,
     };
     let parent_ptr = &mut parent_future as *mut OliveSmFuture as i64;
     let ex = test_executor();
@@ -792,6 +807,7 @@ fn completed_sm_future_can_be_awaited_twice() {
                 cached: 0,
                 terminal: AtomicBool::new(false),
                 poll_lock: AtomicBool::new(false),
+        arg_count: 0,
             },
         );
     }
@@ -824,6 +840,7 @@ fn completed_sm_future_remains_pinned_until_poll_guard_exits() {
                 cached: 0,
                 terminal: AtomicBool::new(false),
                 poll_lock: AtomicBool::new(false),
+        arg_count: 0,
             },
         );
     }
@@ -868,6 +885,7 @@ fn freeing_running_sm_future_defers_handle_release() {
                 cached: 0,
                 terminal: AtomicBool::new(false),
                 poll_lock: AtomicBool::new(false),
+        arg_count: 0,
             },
         );
     }
@@ -913,6 +931,7 @@ fn cancel_parent_unregisters_from_child_waiters() {
                 cached: 0,
                 terminal: AtomicBool::new(false),
                 poll_lock: AtomicBool::new(false),
+        arg_count: 0,
             },
         );
     }
@@ -936,6 +955,7 @@ fn cancel_parent_unregisters_from_child_waiters() {
                 cached: 0,
                 terminal: AtomicBool::new(false),
                 poll_lock: AtomicBool::new(false),
+        arg_count: 0,
             },
         );
     }
@@ -1022,6 +1042,7 @@ fn sm_frame_reclaimed_on_executor_complete() {
                 cached: 0,
                 terminal: AtomicBool::new(false),
                 poll_lock: AtomicBool::new(false),
+        arg_count: 0,
             },
         );
     }
@@ -1055,6 +1076,7 @@ fn double_cancel_is_idempotent() {
         cached: 0,
         terminal: AtomicBool::new(false),
         poll_lock: AtomicBool::new(false),
+        arg_count: 0,
     };
     let future_ptr = &mut future as *mut OliveSmFuture as i64;
     let ex = test_executor();
@@ -1083,6 +1105,7 @@ fn cancel_after_natural_completion_is_harmless() {
         cached: 0,
         terminal: AtomicBool::new(false),
         poll_lock: AtomicBool::new(false),
+        arg_count: 0,
     };
     let future_ptr = &mut future as *mut OliveSmFuture as i64;
     let ex = test_executor();
