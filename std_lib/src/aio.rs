@@ -1691,6 +1691,42 @@ mod tests {
     }
 
     #[test]
+    fn direct_poll_cancelled_releases_captured_arg() {
+        let desc = [crate::format::D_STR];
+        let word = crate::string_slab::str_alloc(b"direct");
+        let generation = crate::string_slab::olive_str_gen_of(word);
+        let frame_size = 40i64;
+        let frame = olive_sm_alloc(frame_size);
+        unsafe {
+            *(frame as *mut i64) = 0;
+            *((frame + 24) as *mut i64) = word;
+            *((frame + 32) as *mut i64) = desc.as_ptr() as i64;
+        }
+        let ptr = olive_sm_alloc(std::mem::size_of::<OliveSmFuture>() as i64);
+        unsafe {
+            std::ptr::write(
+                ptr as *mut OliveSmFuture,
+                OliveSmFuture {
+                    kind: KIND_SM_FUTURE,
+                    poll_fn: 0,
+                    frame,
+                    cancelled: AtomicI64::new(1),
+                    result_desc: 0,
+                    frame_size,
+                    cached: 0,
+                    terminal: AtomicBool::new(false),
+                    poll_lock: AtomicBool::new(false),
+                    arg_count: 1,
+                },
+            );
+        }
+        let mut output = 0i64;
+        assert_eq!(olive_sm_poll(ptr, &mut output as *mut i64 as i64), 0);
+        assert_eq!(crate::string_slab::olive_str_gen_stale(word, generation), 1);
+        assert_eq!(olive_free_future(ptr), 0);
+    }
+
+    #[test]
     fn pool_size_positive() {
         assert!(olive_pool_size() >= 1);
     }
