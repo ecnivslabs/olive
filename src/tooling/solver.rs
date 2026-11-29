@@ -68,6 +68,11 @@ pub async fn resolve_tree(
     for req in root_deps.values() {
         collect_prerelease_tuples(req, &mut prerelease_tuples);
     }
+    if let Some(locked) = &locked_deps {
+        for version in locked.values() {
+            collect_prerelease_tuples(version, &mut prerelease_tuples);
+        }
+    }
     for versions in registry_cache.values() {
         for v in versions {
             for dep in &v.deps {

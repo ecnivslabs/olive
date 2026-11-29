@@ -308,13 +308,19 @@ impl Lexer {
                         }
                     }
                     Some('\'') => {
-                        if preserve_quote_escapes {
+                        // An escape of the f-string's own delimiter was only
+                        // needed to keep the outer lexer from ending the
+                        // token. Decode it here so the field's nested lexer
+                        // sees real string delimiters. An escaped quote of the
+                        // other kind stays escaped so field scanning can tell
+                        // it from a literal delimiter.
+                        if preserve_quote_escapes && quote != '\'' {
                             s.push('\\');
                         }
                         s.push('\'');
                     }
                     Some('"') => {
-                        if preserve_quote_escapes {
+                        if preserve_quote_escapes && quote != '"' {
                             s.push('\\');
                         }
                         s.push('"');
