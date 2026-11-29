@@ -177,12 +177,8 @@ fn parse_range(req: &str) -> Range<semver::Version> {
         let upper = |major: u64, minor: u64, patch: u64| Version::new(major, minor, patch);
         // semver treats `>I.J` as `>=I.(J+1).0` and `<=I.J` as `<I.(J+1).0`.
         let next_partial = || {
-            if cmp.patch.is_some() {
-                upper(
-                    cmp.major,
-                    cmp.minor.unwrap_or(0),
-                    cmp.patch.unwrap().saturating_add(1),
-                )
+            if let Some(patch) = cmp.patch {
+                upper(cmp.major, cmp.minor.unwrap_or(0), patch.saturating_add(1))
             } else if let Some(minor) = cmp.minor {
                 upper(cmp.major, minor.saturating_add(1), 0)
             } else {
@@ -205,16 +201,16 @@ fn parse_range(req: &str) -> Range<semver::Version> {
             Op::Exact | Op::Wildcard => {
                 let end = if cmp.patch.is_some() {
                     Bound::Included(lower.clone())
-                } else if cmp.minor.is_some() {
-                    Bound::Excluded(upper(cmp.major, cmp.minor.unwrap().saturating_add(1), 0))
+                } else if let Some(minor) = cmp.minor {
+                    Bound::Excluded(upper(cmp.major, minor.saturating_add(1), 0))
                 } else {
                     Bound::Excluded(upper(cmp.major.saturating_add(1), 0, 0))
                 };
                 Range::from_range_bounds((Bound::Included(lower), end))
             }
             Op::Tilde => {
-                let end = if cmp.minor.is_some() {
-                    Bound::Excluded(upper(cmp.major, cmp.minor.unwrap().saturating_add(1), 0))
+                let end = if let Some(minor) = cmp.minor {
+                    Bound::Excluded(upper(cmp.major, minor.saturating_add(1), 0))
                 } else {
                     Bound::Excluded(upper(cmp.major.saturating_add(1), 0, 0))
                 };

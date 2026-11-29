@@ -314,13 +314,13 @@ impl Lexer {
                         // sees real string delimiters. An escaped quote of the
                         // other kind stays escaped so field scanning can tell
                         // it from a literal delimiter.
-                        if preserve_quote_escapes && quote != '\'' {
+                        if preserve_quote_escapes && (triple || quote != '\'') {
                             s.push('\\');
                         }
                         s.push('\'');
                     }
                     Some('"') => {
-                        if preserve_quote_escapes && quote != '"' {
+                        if preserve_quote_escapes && (triple || quote != '"') {
                             s.push('\\');
                         }
                         s.push('"');

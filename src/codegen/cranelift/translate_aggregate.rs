@@ -54,6 +54,7 @@ impl<M: Module> CraneliftCodegen<M> {
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn translate_aggregate_elem_with(
         func_mir: &MirFunction,
         builder: &mut FunctionBuilder,

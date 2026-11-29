@@ -14,7 +14,9 @@ fn quoted_braces_and_colons_inside_fstring_fields() {
     print(f"\x5c\x5c")
     print(f"{ \"a\" }")
     print(f"{ \"a\" + \"b\" }")
+    print(f'''{ 'a\'b' }''')
+    print(f"""{ "a\"b" }""")
 "#,
-        "}\na:b\nit's\n      it's\n\\'\n\\\\\na\nab\n",
+        "}\na:b\nit's\n      it's\n\\'\n\\\\\na\nab\na'b\na\"b\n",
     );
 }

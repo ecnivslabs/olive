@@ -663,6 +663,14 @@ fn apply_arith(op: ArithOp, a: Value, b: Value) -> Result<Value, String> {
     }
 }
 
+fn as_f64(v: Value) -> Result<f64, String> {
+    match v {
+        Value::Int(n) => Ok(n as f64),
+        Value::Float(f) => Ok(f),
+        other => Err(format!("cannot use {other} in arithmetic")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -672,13 +680,5 @@ mod tests {
         let chars = ['x', 's', '[', '"', '\\'];
         let mut pos = 0;
         let _ = scan_and_tokenize_path(&chars, &mut pos);
-    }
-}
-
-fn as_f64(v: Value) -> Result<f64, String> {
-    match v {
-        Value::Int(n) => Ok(n as f64),
-        Value::Float(f) => Ok(f),
-        other => Err(format!("cannot use {other} in arithmetic")),
     }
 }
