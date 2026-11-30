@@ -750,3 +750,6 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+pub(crate) mod lock_order_tests;

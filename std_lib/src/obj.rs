@@ -550,10 +550,43 @@ pub extern "C" fn olive_free_obj(ptr: i64) {
     // The global path holds the single arena lock across the whole walk and
     // the slot free; nested child frees stay lock-free while it is held.
     if is_global && !crate::slab::in_escape_arena() {
-        crate::slab::with_escape_arena(|| free_obj_inner(ptr, true));
+        if let Some((values, keys, generation)) =
+            crate::slab::with_escape_arena(|| unsafe { detach_obj_fields(ptr) })
+        {
+            for value in values {
+                crate::free_any_word(value);
+            }
+            for key in keys {
+                free_untyped_dict_key(key);
+            }
+            crate::slab::with_escape_arena(|| {
+                if crate::slab::slot_generation(ptr) == generation
+                    && crate::slab::check_owned_live(ptr, obj_slab_owns)
+                {
+                    free_obj_slot_raw_with(ptr, Some(true));
+                }
+            });
+        }
     } else {
         free_obj_inner(ptr, is_global);
     }
+}
+
+/// Claims a global dict's field words under the arena lock. The slot stays
+/// live until finalizers have run, and the generation is rechecked before the
+/// slot is retired so a reentrant free cannot recycle it underneath us.
+unsafe fn detach_obj_fields(ptr: i64) -> Option<(Vec<i64>, Vec<i64>, u64)> {
+    if !crate::slab::check_owned_live(ptr, obj_slab_owns) {
+        return None;
+    }
+    if unsafe { *(ptr as *const i64) } != KIND_OBJ {
+        return None;
+    }
+    let generation = crate::slab::slot_generation(ptr);
+    let fields = unsafe { std::mem::take(&mut (*(ptr as *mut OliveObj)).fields) };
+    let values = fields.values().copied().collect();
+    let keys = fields.keys().map(|key| key.0).collect();
+    Some((values, keys, generation))
 }
 
 /// Triple-checked body: ownership then liveness, both before any header

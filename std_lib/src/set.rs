@@ -92,10 +92,38 @@ pub(crate) fn olive_free_set(ptr: i64) {
         return;
     };
     if is_global && !crate::slab::in_escape_arena() {
-        crate::slab::with_escape_arena(|| free_set_inner(ptr, true));
+        if let Some((words, generation)) =
+            crate::slab::with_escape_arena(|| unsafe { detach_set_words(ptr) })
+        {
+            for word in words {
+                crate::free_any_word(word);
+            }
+            crate::slab::with_escape_arena(|| {
+                if crate::slab::slot_generation(ptr) == generation
+                    && crate::slab::check_owned_live(ptr, owns_set)
+                {
+                    unsafe { release_set_storage(ptr as *mut u8) };
+                    free_set_slot_raw_with(ptr, Some(true));
+                }
+            });
+        }
     } else {
         free_set_inner(ptr, is_global);
     }
+}
+
+unsafe fn detach_set_words(ptr: i64) -> Option<(Vec<i64>, u64)> {
+    if !crate::slab::check_owned_live(ptr, owns_set) {
+        return None;
+    }
+    if unsafe { *(ptr as *const i64) } != crate::KIND_SET {
+        return None;
+    }
+    let generation = crate::slab::slot_generation(ptr);
+    let s = unsafe { &mut *(ptr as *mut OliveHashSet) };
+    let words = unsafe { std::slice::from_raw_parts(s.ptr, s.len).to_vec() };
+    s.len = 0;
+    Some((words, generation))
 }
 
 /// Triple-checked body: ownership then liveness, both before any header

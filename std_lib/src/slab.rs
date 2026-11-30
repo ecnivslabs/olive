@@ -411,6 +411,19 @@ impl SlabSet {
 static GLOBAL_SLABS: std::sync::LazyLock<Mutex<SlabSet>> =
     std::sync::LazyLock::new(|| Mutex::new(SlabSet::with_global(true)));
 
+#[cfg(test)]
+static ARENA_LOCKED_HOOK: Mutex<Option<Box<dyn Fn() + Send>>> = Mutex::new(None);
+
+#[cfg(test)]
+pub(crate) fn set_arena_locked_hook(hook: Box<dyn Fn() + Send>) {
+    *ARENA_LOCKED_HOOK.lock().unwrap() = Some(hook);
+}
+
+#[cfg(test)]
+pub(crate) fn clear_arena_locked_hook() {
+    *ARENA_LOCKED_HOOK.lock().unwrap() = None;
+}
+
 /// Whether addr's chunk is GLOBAL_SLABS; its frees must route through that lock.
 pub fn chunk_is_global(addr: usize) -> bool {
     find_chunk_for_addr(addr)
@@ -553,6 +566,10 @@ pub fn with_escape_arena<T>(f: impl FnOnce() -> T) -> T {
         return f();
     }
     let mut guard = GLOBAL_SLABS.lock().unwrap();
+    #[cfg(test)]
+    if let Some(hook) = ARENA_LOCKED_HOOK.lock().unwrap().as_ref() {
+        hook();
+    }
     let slabs_ptr = &mut *guard as *mut SlabSet;
     let old = ACTIVE_SLABS.get();
     let old_source = SOURCE_SLABS.get();

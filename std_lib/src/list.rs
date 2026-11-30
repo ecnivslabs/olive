@@ -1165,10 +1165,54 @@ pub extern "C" fn olive_free_list(ptr: i64) {
         return;
     };
     if is_global && !crate::slab::in_escape_arena() {
-        crate::slab::with_escape_arena(|| free_list_inner(ptr, true));
+        let is_set = crate::slab::with_escape_arena(|| {
+            crate::slab::check_owned_live(ptr, |p| owns_list(p) || crate::set::owns_set(p))
+                && unsafe { *(ptr as *const i64) } == crate::KIND_SET
+        });
+        if is_set {
+            crate::set::olive_free_set(ptr);
+            return;
+        }
+        if let Some((words, generation)) =
+            crate::slab::with_escape_arena(|| unsafe { detach_list_words(ptr) })
+        {
+            for word in words {
+                crate::free_any_word(word);
+            }
+            crate::slab::with_escape_arena(|| {
+                if crate::slab::slot_generation(ptr) == generation
+                    && crate::slab::check_owned_live(ptr, owns_list)
+                {
+                    unsafe { settle_list_buffer(ptr) };
+                    free_list_slot_raw_with(ptr, Some(true));
+                }
+            });
+        }
     } else {
         free_list_inner(ptr, is_global);
     }
+}
+
+/// Claims a global list's element words while the arena lock is held, leaving
+/// the slot live so a reentrant free from a finalizer cannot recycle it. The
+/// words are released by the caller after the lock is dropped, which keeps
+/// Python decrefs and user hooks out of the GLOBAL_SLABS critical section.
+unsafe fn detach_list_words(ptr: i64) -> Option<(Vec<i64>, u64)> {
+    if !crate::slab::check_owned_live(ptr, |p| owns_list(p) || crate::set::owns_set(p)) {
+        return None;
+    }
+    let kind = unsafe { *(ptr as *const i64) };
+    if kind == crate::KIND_SET {
+        return None;
+    }
+    if kind != KIND_LIST && kind != KIND_ANY_LIST {
+        return None;
+    }
+    let generation = crate::slab::slot_generation(ptr);
+    let s = unsafe { &mut *(ptr as *mut StableVec) };
+    let words = unsafe { std::slice::from_raw_parts(s.ptr, s.len).to_vec() };
+    s.len = 0;
+    Some((words, generation))
 }
 
 /// Triple-checked body shared by both paths: ownership (list, or set for the
