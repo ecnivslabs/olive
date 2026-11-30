@@ -36,6 +36,61 @@ pub(super) fn loc_value<M: Module>(
 /// operator applies to needles). Without this the register allocator sees
 /// a float value for an integer parameter and aborts compilation.
 /// Non-float values pass through unchanged.
+/// Boxes a scalar index into the representation `Any`-keyed containers use
+/// for stored keys. Typed containers keep raw words, so this runs only when
+/// the container's key type is `Any`.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn box_any_index_key<M: Module>(
+    builder: &mut FunctionBuilder,
+    module: &mut M,
+    func_ids: &HashMap<String, FuncId>,
+    func_mir: &MirFunction,
+    idx: &Operand,
+    int_word: Value,
+    float_word: Value,
+) -> Value {
+    let static_ty = super::imports::operand_static_type(idx, func_mir);
+    let ty = super::imports::concrete_ty(&static_ty);
+    let (name, arg) = match ty {
+        OliveType::Float => ("__olive_box_float", float_word),
+        OliveType::F32 => (
+            "__olive_box_float",
+            builder.ins().fpromote(types::F64, float_word),
+        ),
+        OliveType::U64 | OliveType::Usize => (
+            "__olive_box_u64",
+            widen_integer_value(
+                builder,
+                int_word,
+                super::imports::is_unsigned_op(func_mir, idx),
+            ),
+        ),
+        OliveType::Null => {
+            let id = func_ids
+                .get("__olive_box_null")
+                .unwrap_or_else(|| panic!("missing __olive_box_null"));
+            let f = module.declare_func_in_func(*id, builder.func);
+            let call = builder.ins().call(f, &[]);
+            return builder.inst_results(call)[0];
+        }
+        OliveType::Int
+        | OliveType::I8
+        | OliveType::I16
+        | OliveType::I32
+        | OliveType::U8
+        | OliveType::U16
+        | OliveType::U32
+        | OliveType::Bool => ("__olive_box_int", int_word),
+        _ => return float_word_for_i64_slot(builder, float_word),
+    };
+    let id = func_ids
+        .get(name)
+        .unwrap_or_else(|| panic!("missing {name}"));
+    let f = module.declare_func_in_func(*id, builder.func);
+    let call = builder.ins().call(f, &[arg]);
+    builder.inst_results(call)[0]
+}
+
 pub(super) fn float_word_for_i64_slot(builder: &mut FunctionBuilder, val: Value) -> Value {
     match builder.func.dfg.value_type(val) {
         types::F64 => builder.ins().bitcast(types::I64, MemFlags::new(), val),
@@ -739,11 +794,14 @@ impl<M: Module> CraneliftCodegen<M> {
                             let word = builder.inst_results(inst)[0];
                             float_value_from_word(builder, word, val_ty)
                         } else {
+                            let key = box_any_index_key(
+                                builder, module, func_ids, func_mir, idx, index_word, i,
+                            );
                             let get_id = func_ids
                                 .get("__olive_obj_get_checked")
                                 .expect("missing __olive_obj_get_checked");
                             let local_func = module.declare_func_in_func(*get_id, builder.func);
-                            let inst = builder.ins().call(local_func, &[o, ikey, loc]);
+                            let inst = builder.ins().call(local_func, &[o, key, loc]);
                             let word = builder.inst_results(inst)[0];
                             float_value_from_word(builder, word, val_ty)
                         }
@@ -757,39 +815,18 @@ impl<M: Module> CraneliftCodegen<M> {
                         builder.inst_results(inst)[0]
                     }
                     OliveType::Any => {
-                        // A concrete scalar index into a runtime-kind
-                        // container hashes dict keys by its own static type
-                        // (`olive_get_index_any_typed`); a statically-`Any`
-                        // index keeps the heuristic entry point. List kinds
-                        // ignore the descriptor and index positionally.
-                        let idx_static = super::imports::operand_static_type(idx, func_mir);
-                        let idx_ty = super::imports::concrete_ty(&idx_static);
-                        if super::imports::scalar_needs_key_descriptor(idx_ty) {
-                            let desc = super::imports::type_descriptor(
-                                idx_ty,
-                                struct_fields,
-                                field_types,
-                                enum_defs,
-                            );
-                            let data_id = *string_ids
-                                .get(&desc)
-                                .expect("any-index descriptor not interned during collection");
-                            let desc_ptr =
-                                super::setup::strings::literal_body(builder, module, data_id);
-                            let get_id = func_ids
-                                .get("__olive_get_index_any_typed")
-                                .expect("missing __olive_get_index_any_typed");
-                            let local_func = module.declare_func_in_func(*get_id, builder.func);
-                            let inst = builder.ins().call(local_func, &[o, ikey, loc, desc_ptr]);
-                            builder.inst_results(inst)[0]
-                        } else {
-                            let get_id = func_ids
-                                .get("__olive_get_index_any")
-                                .expect("missing __olive_get_index_any");
-                            let local_func = module.declare_func_in_func(*get_id, builder.func);
-                            let inst = builder.ins().call(local_func, &[o, ikey, loc]);
-                            builder.inst_results(inst)[0]
-                        }
+                        // Runtime-kind containers store normalized `Any`
+                        // keys, so lookups must use the boxed word without
+                        // a static scalar descriptor.
+                        let key = box_any_index_key(
+                            builder, module, func_ids, func_mir, idx, index_word, i,
+                        );
+                        let get_id = func_ids
+                            .get("__olive_get_index_any")
+                            .expect("missing __olive_get_index_any");
+                        let local_func = module.declare_func_in_func(*get_id, builder.func);
+                        let inst = builder.ins().call(local_func, &[o, key, loc]);
+                        builder.inst_results(inst)[0]
                     }
                     OliveType::Str => {
                         emit_nil_check(builder, module, func_ids, o, loc);

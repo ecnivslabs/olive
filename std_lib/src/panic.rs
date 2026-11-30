@@ -430,7 +430,11 @@ pub extern "C" fn olive_key_fail(key: i64, loc: i64) -> i64 {
         crate::KeyClass::Str(s) => {
             format!("key not found: \"{}\"", String::from_utf8_lossy(s))
         }
-        crate::KeyClass::Scalar(_, v) => format!("key not found: {v}"),
+        crate::KeyClass::Number(crate::NumericKey::Int(v)) => format!("key not found: {v}"),
+        crate::KeyClass::Number(crate::NumericKey::Null) => "key not found: None".to_string(),
+        crate::KeyClass::Number(crate::NumericKey::Float(_)) | crate::KeyClass::Scalar(_, _) => {
+            "key not found".to_string()
+        }
         crate::KeyClass::Raw(_) => "key not found".to_string(),
     };
     abort_with(&DICT_KEY, &msg, loc.as_deref())

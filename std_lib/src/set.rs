@@ -743,13 +743,15 @@ mod tests {
     #[test]
     fn add_multiple_elements() {
         let ptr = new_set();
+        let key_desc = [crate::format::D_INT as u64];
+        let desc = key_desc.as_ptr() as i64;
         for i in 0..10 {
-            olive_set_add(ptr, i);
+            crate::hash_typed::olive_set_add_typed(ptr, i, desc);
         }
         let s = unsafe { &*(ptr as *const OliveHashSet) };
         assert_eq!(s.len, 10);
         for i in 0..10 {
-            assert!(unsafe { (*s.inner).contains(&OliveStringKey(i)) });
+            assert_eq!(crate::hash_typed::olive_set_contains_typed(ptr, i, desc), 1);
         }
     }
 

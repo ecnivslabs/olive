@@ -52,6 +52,10 @@ pub(super) fn collect_needed_imports(
                         needed.insert("__olive_obj_set_replacing_typed");
                         needed.insert("__olive_set_index_any");
                         needed.insert("__olive_set_index_any_typed");
+                        needed.insert("__olive_box_int");
+                        needed.insert("__olive_box_u64");
+                        needed.insert("__olive_box_float");
+                        needed.insert("__olive_box_null");
                         needed.insert("__olive_bounds_fail");
                         needed.insert("__olive_bounds_fail_unsigned");
                         needed.insert("__olive_nil_index_fail");
@@ -589,6 +593,10 @@ pub(super) fn scan_rvalue_imports(
             needed.insert("__olive_obj_get_checked_typed");
             needed.insert("__olive_get_index_any");
             needed.insert("__olive_get_index_any_typed");
+            needed.insert("__olive_box_int");
+            needed.insert("__olive_box_u64");
+            needed.insert("__olive_box_float");
+            needed.insert("__olive_box_null");
             needed.insert("__olive_bounds_fail");
             needed.insert("__olive_bounds_fail_unsigned");
             needed.insert("__olive_nil_index_fail");

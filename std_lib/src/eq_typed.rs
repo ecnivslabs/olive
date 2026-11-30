@@ -150,6 +150,12 @@ fn eq_any_words(a: i64, b: i64, visited: &mut FxHashSet<(i64, i64)>) -> bool {
         }
         return false;
     }
+    if let (Some(na), Some(nb)) = (
+        crate::numeric_key_from_word(a),
+        crate::numeric_key_from_word(b),
+    ) {
+        return na == nb;
+    }
     if a & 7 != 0 || b & 7 != 0 {
         return false;
     }
@@ -175,8 +181,8 @@ fn eq_any_words(a: i64, b: i64, visited: &mut FxHashSet<(i64, i64)>) -> bool {
         // separately-erased equal floats/ints hold distinct boxes with
         // identical bits (e.g., two `(f32, int)` keys widened to the same
         // `f64` bits). Float vs int with same numeric value are distinct
-        // kinds here (no numeric cross-compare, matching typed key rules
-        // where `1` and `1.0` hash apart via `KeyClass::Scalar(kind, bits)`).
+        // kinds here only when a value is not a numeric key; numeric keys
+        // obey language equality, so `1`, `1.0`, and `True` pair.
         if ka != kb {
             return false;
         }
@@ -270,7 +276,7 @@ enum BucketKey<'a> {
     Raw(i64),
     Str(&'a [u8]),
     Bytes(&'a [u8]),
-    Scalar(i64, i64),
+    Num(crate::NumericKey),
     Zero,
 }
 
@@ -280,6 +286,13 @@ fn any_bucket(word: i64) -> Option<BucketKey<'static>> {
     }
     if crate::string::is_live_str_word(word) {
         return Some(BucketKey::Str(crate::string::olive_str_to_bytes(word)));
+    }
+    match word & crate::boxed::TAG_MASK {
+        crate::boxed::TAG_INT | crate::boxed::TAG_BOOL => {
+            return Some(BucketKey::Num(crate::NumericKey::Int((word >> 3) as i128)));
+        }
+        crate::boxed::TAG_NULL => return Some(BucketKey::Num(crate::NumericKey::Null)),
+        _ => {}
     }
     if word & 7 != 0 || !crate::is_active_object(word) {
         return Some(BucketKey::Raw(word));
@@ -293,10 +306,8 @@ fn any_bucket(word: i64) -> Option<BucketKey<'static>> {
     if matches!(kind, crate::KIND_INT | crate::KIND_U64 | crate::KIND_FLOAT)
         && crate::is_kind(word, kind)
     {
-        return Some(BucketKey::Scalar(
-            kind,
-            unsafe { &*(word as *const crate::boxed::OliveBoxed) }.bits,
-        ));
+        let bits = unsafe { &*(word as *const crate::boxed::OliveBoxed) }.bits;
+        return crate::canonical_numeric(kind, bits).map(BucketKey::Num);
     }
     None
 }
@@ -857,7 +868,12 @@ mod bucket_tests {
     fn set_from(words: &[i64]) -> i64 {
         let ptr = crate::set::olive_set_new(words.len() as i64);
         for &word in words {
-            crate::set::olive_set_add(ptr, word);
+            let key = if (0..16).contains(&word) {
+                crate::boxed::olive_box_int(word)
+            } else {
+                word
+            };
+            crate::set::olive_set_add(ptr, key);
         }
         ptr
     }
@@ -867,7 +883,7 @@ mod bucket_tests {
         let int = crate::boxed::olive_box_int(7);
         let float = crate::boxed::olive_box_float(7.0);
         let string = crate::olive_str_internal("7");
-        assert_ne!(any_bucket(int), any_bucket(float));
+        assert_eq!(any_bucket(int), any_bucket(float));
         assert_ne!(any_bucket(int), any_bucket(string));
         assert_eq!(any_bucket(int), any_bucket(crate::boxed::olive_box_int(7)));
         assert_eq!(
@@ -910,11 +926,11 @@ mod bucket_tests {
 
     #[test]
     fn typed_aggregate_keys_stay_unknown() {
-        let tuple_desc = [crate::format::D_TUPLE, D_INT, D_INT];
-        assert!(desc_bucket(0, tuple_desc.as_ptr(), 0).is_none());
-        let scalar_desc = [D_INT];
+        let tuple_desc = [crate::format::D_TUPLE as u64, D_INT as u64, D_INT as u64];
+        assert!(desc_bucket(0, tuple_desc.as_ptr() as *const u8, 0).is_none());
+        let scalar_desc = [D_INT as u64];
         assert_eq!(
-            desc_bucket(0, scalar_desc.as_ptr(), 0),
+            desc_bucket(0, scalar_desc.as_ptr() as *const u8, 0),
             Some(BucketKey::Raw(0))
         );
     }

@@ -1066,8 +1066,10 @@ mod tests {
     #[test]
     fn keys_list_int_keys() {
         let obj = olive_obj_new();
-        olive_obj_set(obj, 2, 10);
-        olive_obj_set(obj, 4, 20);
+        let key_desc = [crate::format::D_INT as u64];
+        let desc = key_desc.as_ptr() as i64;
+        crate::hash_typed::olive_obj_set_typed(obj, 2, 10, desc);
+        crate::hash_typed::olive_obj_set_typed(obj, 4, 20, desc);
         let keys_ptr = olive_obj_keys(obj);
         let s = unsafe { &*(keys_ptr as *const StableVec) };
         assert_eq!(s.len, 2);

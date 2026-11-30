@@ -751,6 +751,26 @@ pub extern "C" fn olive_len_any(obj: i64) -> i64 {
     }
 }
 
+fn positional_index(word: i64) -> Option<i64> {
+    match word & boxed::TAG_MASK {
+        boxed::TAG_INT | boxed::TAG_BOOL => return Some(word >> 3),
+        _ => {}
+    }
+    if crate::is_active_object(word) {
+        let kind = unsafe { *(word as *const i64) };
+        return match kind {
+            crate::KIND_INT | crate::KIND_U64 if crate::is_kind(word, kind) => {
+                Some(boxed::olive_unbox_int(word))
+            }
+            _ => None,
+        };
+    }
+    if crate::is_tagged_str_key(word) || crate::string::is_interned_char(word) {
+        return None;
+    }
+    Some(word)
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn olive_get_index_any(obj: i64, index: i64, loc: i64) -> i64 {
     let desc = 0;
@@ -760,8 +780,13 @@ pub extern "C" fn olive_get_index_any(obj: i64, index: i64, loc: i64) -> i64 {
     if matches!(obj & boxed::TAG_MASK, boxed::TAG_INT | boxed::TAG_BOOL) {
         index_type_error(loc);
     }
+    let pos_index = positional_index(index);
     if obj & 1 != 0 {
-        return string::olive_str_get_checked(obj, index, loc);
+        return string::olive_str_get_checked(
+            obj,
+            pos_index.unwrap_or_else(|| index_type_error(loc)),
+            loc,
+        );
     }
     if !is_active_object(obj) {
         index_type_error(loc);
@@ -771,20 +796,25 @@ pub extern "C" fn olive_get_index_any(obj: i64, index: i64, loc: i64) -> i64 {
         KIND_LIST | KIND_ANY_LIST
             if crate::is_kind(obj, crate::KIND_LIST | crate::KIND_ANY_LIST) =>
         {
+            let p = pos_index.unwrap_or_else(|| index_type_error(loc));
             let len = olive_list_len(obj);
-            let effective = if index < 0 { index + len } else { index };
+            let effective = if p < 0 { p + len } else { p };
             if effective < 0 || effective >= len {
-                panic::olive_bounds_fail(index, len, loc);
+                panic::olive_bounds_fail(p, len, loc);
             }
-            olive_list_get(obj, index)
+            olive_list_get(obj, effective)
         }
         KIND_OBJ if crate::is_kind(obj, crate::KIND_OBJ) => olive_obj_get_checked(obj, index, loc),
-        KIND_ENUM if crate::is_kind(obj, crate::KIND_ENUM) => olive_enum_get(obj, index),
+        KIND_ENUM if crate::is_kind(obj, crate::KIND_ENUM) => {
+            let p = pos_index.unwrap_or_else(|| index_type_error(loc));
+            olive_enum_get(obj, p)
+        }
         KIND_BYTES if crate::is_kind(obj, crate::KIND_BYTES) => {
+            let p = pos_index.unwrap_or_else(|| index_type_error(loc));
             let len = bytes::olive_buf_len(obj);
-            let effective = if index < 0 { index + len } else { index };
+            let effective = if p < 0 { p + len } else { p };
             if effective < 0 || effective >= len {
-                panic::olive_bounds_fail(index, len, loc);
+                panic::olive_bounds_fail(p, len, loc);
             }
             boxed::olive_box_int(bytes::olive_buf_get(obj, effective))
         }
@@ -867,8 +897,13 @@ pub extern "C" fn olive_get_index_any_typed(obj: i64, index: i64, loc: i64, desc
     if matches!(obj & boxed::TAG_MASK, boxed::TAG_INT | boxed::TAG_BOOL) {
         index_type_error(loc);
     }
+    let pos_index = positional_index(index);
     if obj & 1 != 0 {
-        return string::olive_str_get_checked(obj, index, loc);
+        return string::olive_str_get_checked(
+            obj,
+            pos_index.unwrap_or_else(|| index_type_error(loc)),
+            loc,
+        );
     }
     if !is_active_object(obj) {
         index_type_error(loc);
@@ -878,12 +913,13 @@ pub extern "C" fn olive_get_index_any_typed(obj: i64, index: i64, loc: i64, desc
         KIND_LIST | KIND_ANY_LIST
             if crate::is_kind(obj, crate::KIND_LIST | crate::KIND_ANY_LIST) =>
         {
+            let p = pos_index.unwrap_or_else(|| index_type_error(loc));
             let len = olive_list_len(obj);
-            let effective = if index < 0 { index + len } else { index };
+            let effective = if p < 0 { p + len } else { p };
             if effective < 0 || effective >= len {
-                panic::olive_bounds_fail(index, len, loc);
+                panic::olive_bounds_fail(p, len, loc);
             }
-            olive_list_get(obj, index)
+            olive_list_get(obj, effective)
         }
         KIND_OBJ if crate::is_kind(obj, crate::KIND_OBJ) => {
             let (key, owned) = normalize_typed_any_key(index, desc);
@@ -904,12 +940,16 @@ pub extern "C" fn olive_get_index_any_typed(obj: i64, index: i64, loc: i64, desc
             }
             hit
         }
-        KIND_ENUM if crate::is_kind(obj, crate::KIND_ENUM) => olive_enum_get(obj, index),
+        KIND_ENUM if crate::is_kind(obj, crate::KIND_ENUM) => {
+            let p = pos_index.unwrap_or_else(|| index_type_error(loc));
+            olive_enum_get(obj, p)
+        }
         KIND_BYTES if crate::is_kind(obj, crate::KIND_BYTES) => {
+            let p = pos_index.unwrap_or_else(|| index_type_error(loc));
             let len = bytes::olive_buf_len(obj);
-            let effective = if index < 0 { index + len } else { index };
+            let effective = if p < 0 { p + len } else { p };
             if effective < 0 || effective >= len {
-                panic::olive_bounds_fail(index, len, loc);
+                panic::olive_bounds_fail(p, len, loc);
             }
             boxed::olive_box_int(bytes::olive_buf_get(obj, effective))
         }
@@ -942,15 +982,17 @@ pub extern "C" fn olive_set_index_any(obj: i64, index: i64, val: i64, loc: i64) 
     if !is_active_object(obj) {
         index_type_error(loc);
     }
+    let pos_index = positional_index(index);
     let kind = unsafe { *(obj as *const i64) };
     match kind {
         KIND_LIST | KIND_ANY_LIST
             if crate::is_kind(obj, crate::KIND_LIST | crate::KIND_ANY_LIST) =>
         {
+            let p = pos_index.unwrap_or_else(|| index_type_error(loc));
             let len = olive_list_len(obj);
-            let effective = if index < 0 { index + len } else { index };
+            let effective = if p < 0 { p + len } else { p };
             if effective < 0 || effective >= len {
-                panic::olive_bounds_fail(index, len, loc);
+                panic::olive_bounds_fail(p, len, loc);
             }
             let old = list::olive_list_get(obj, effective);
             if old != val {
@@ -959,10 +1001,11 @@ pub extern "C" fn olive_set_index_any(obj: i64, index: i64, val: i64, loc: i64) 
             olive_list_set(obj, effective, val)
         }
         KIND_BYTES if crate::is_kind(obj, crate::KIND_BYTES) => {
+            let p = pos_index.unwrap_or_else(|| index_type_error(loc));
             let len = bytes::olive_buf_len(obj);
-            let effective = if index < 0 { index + len } else { index };
+            let effective = if p < 0 { p + len } else { p };
             if effective < 0 || effective >= len {
-                panic::olive_bounds_fail(index, len, loc);
+                panic::olive_bounds_fail(p, len, loc);
             }
             bytes::olive_buf_set(obj, effective, boxed::olive_unbox_int(val))
         }
@@ -1002,15 +1045,17 @@ pub extern "C" fn olive_set_index_any_typed(obj: i64, index: i64, val: i64, loc:
     if !is_active_object(obj) {
         index_type_error(loc);
     }
+    let pos_index = positional_index(index);
     let kind = unsafe { *(obj as *const i64) };
     match kind {
         KIND_LIST | KIND_ANY_LIST
             if crate::is_kind(obj, crate::KIND_LIST | crate::KIND_ANY_LIST) =>
         {
+            let p = pos_index.unwrap_or_else(|| index_type_error(loc));
             let len = olive_list_len(obj);
-            let effective = if index < 0 { index + len } else { index };
+            let effective = if p < 0 { p + len } else { p };
             if effective < 0 || effective >= len {
-                panic::olive_bounds_fail(index, len, loc);
+                panic::olive_bounds_fail(p, len, loc);
             }
             let old = list::olive_list_get(obj, effective);
             if old != val {
@@ -1019,10 +1064,11 @@ pub extern "C" fn olive_set_index_any_typed(obj: i64, index: i64, val: i64, loc:
             olive_list_set(obj, effective, val)
         }
         KIND_BYTES if crate::is_kind(obj, crate::KIND_BYTES) => {
+            let p = pos_index.unwrap_or_else(|| index_type_error(loc));
             let len = bytes::olive_buf_len(obj);
-            let effective = if index < 0 { index + len } else { index };
+            let effective = if p < 0 { p + len } else { p };
             if effective < 0 || effective >= len {
-                panic::olive_bounds_fail(index, len, loc);
+                panic::olive_bounds_fail(p, len, loc);
             }
             bytes::olive_buf_set(obj, effective, boxed::olive_unbox_int(val))
         }

@@ -138,10 +138,59 @@ pub struct OliveStringKey(pub i64);
 /// tag check needed, and (see `classify_key`) an inline `Any` tag bit
 /// pattern is bit-identical to a valid raw concrete int of the same value,
 /// which a tag check cannot tell apart.
+#[derive(Debug)]
 enum KeyClass {
     Str(&'static [u8]),
+    Number(NumericKey),
     Scalar(i64, i64),
     Raw(i64),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum NumericKey {
+    Int(i128),
+    Float(u64),
+    Null,
+}
+
+fn numeric_from_float(value: f64) -> NumericKey {
+    if value == 0.0 {
+        return NumericKey::Int(0);
+    }
+    if value.is_finite()
+        && value.fract() == 0.0
+        && value >= i128::MIN as f64
+        && value < i128::MAX as f64
+    {
+        return NumericKey::Int(value as i128);
+    }
+    NumericKey::Float(value.to_bits())
+}
+
+pub(crate) fn numeric_key_from_word(word: i64) -> Option<NumericKey> {
+    match word & boxed::TAG_MASK {
+        boxed::TAG_INT | boxed::TAG_BOOL => return Some(NumericKey::Int((word >> 3) as i128)),
+        boxed::TAG_NULL => return Some(NumericKey::Null),
+        _ => {}
+    }
+    if !is_active_object(word) {
+        return None;
+    }
+    let kind = unsafe { *(word as *const i64) };
+    if matches!(kind, KIND_INT | KIND_U64 | KIND_FLOAT) && is_kind(word, kind) {
+        let b = unsafe { &*(word as *const boxed::OliveBoxed) };
+        return canonical_numeric(kind, b.bits);
+    }
+    None
+}
+
+fn canonical_numeric(kind: i64, bits: i64) -> Option<NumericKey> {
+    match kind {
+        KIND_INT => Some(NumericKey::Int(bits as i128)),
+        KIND_U64 => Some(NumericKey::Int(bits as u64 as i128)),
+        KIND_FLOAT => Some(numeric_from_float(f64::from_bits(bits as u64))),
+        _ => None,
+    }
 }
 
 /// The descriptor-less fallback key classifier for string words: a live heap
@@ -233,19 +282,25 @@ fn classify_typed_key(v: i64, desc: *const u8, pos: usize) -> Option<KeyClass> {
                 let kind = unsafe { *(v as *const i64) };
                 if matches!(kind, KIND_INT | KIND_U64 | KIND_FLOAT) && is_kind(v, kind) {
                     let b = unsafe { &*(v as *const boxed::OliveBoxed) };
-                    return Some(KeyClass::Scalar(kind, b.bits));
+                    if let Some(key) = canonical_numeric(kind, b.bits) {
+                        return Some(KeyClass::Number(key));
+                    }
                 }
             }
-            let kind = if tag == format::D_FLOAT || tag == format::D_F32 {
-                KIND_FLOAT
+            let numeric = if tag == format::D_FLOAT {
+                numeric_from_float(f64::from_bits(v as u64))
+            } else if tag == format::D_F32 {
+                numeric_from_float(f32::from_bits(v as u32) as f64)
+            } else if tag == format::D_NULL {
+                NumericKey::Null
             } else {
-                KIND_INT
+                NumericKey::Int(v as i128)
             };
-            Some(KeyClass::Scalar(kind, v))
+            Some(KeyClass::Number(numeric))
         }
         format::D_NULLABLE => {
             if v == 0 {
-                Some(KeyClass::Scalar(KIND_INT, 0))
+                Some(KeyClass::Number(NumericKey::Null))
             } else {
                 classify_typed_key(v, desc, pos + 1)
             }
@@ -282,6 +337,13 @@ fn classify_key(v: i64) -> KeyClass {
             return class;
         }
     }
+    match v & boxed::TAG_MASK {
+        boxed::TAG_INT | boxed::TAG_BOOL => {
+            return KeyClass::Number(NumericKey::Int((v >> 3) as i128));
+        }
+        boxed::TAG_NULL => return KeyClass::Number(NumericKey::Null),
+        _ => {}
+    }
     if is_tagged_str_key(v) {
         // Bytes, not `&str`: keys hash and compare exactly as `olive_str_eq`
         // does, without an O(n) revalidation of already-valid UTF-8 and
@@ -299,7 +361,9 @@ fn classify_key(v: i64) -> KeyClass {
         let kind = unsafe { *(v as *const i64) };
         if matches!(kind, KIND_INT | KIND_U64 | KIND_FLOAT) && crate::is_kind(v, kind) {
             let b = unsafe { &*(v as *const boxed::OliveBoxed) };
-            return KeyClass::Scalar(kind, b.bits);
+            if let Some(key) = canonical_numeric(kind, b.bits) {
+                return KeyClass::Number(key);
+            }
         }
         if kind == KIND_PYOBJECT && crate::is_kind(v, kind) {
             let object = unsafe { &*(v as *const python::python_coerce::OlivePyObject) };
@@ -332,6 +396,7 @@ impl PartialEq for OliveStringKey {
         }
         match (classify_key(self.0), classify_key(other.0)) {
             (KeyClass::Str(a), KeyClass::Str(b)) => a == b,
+            (KeyClass::Number(a), KeyClass::Number(b)) => a == b,
             (KeyClass::Scalar(ka, va), KeyClass::Scalar(kb, vb)) => ka == kb && va == vb,
             // A struct/enum key under an active typed dict/set op compares
             // structurally, the same rule `==` derives. With no static key
@@ -381,6 +446,7 @@ impl std::hash::Hash for OliveStringKey {
         }
         match classify_key(self.0) {
             KeyClass::Str(s) => s.hash(state),
+            KeyClass::Number(key) => key.hash(state),
             KeyClass::Scalar(kind, bits) => {
                 kind.hash(state);
                 bits.hash(state);

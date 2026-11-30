@@ -23,7 +23,7 @@ use crate::slab::slot_is_live;
 use crate::{OliveEnum, OliveHashSet, OliveObj, StableVec};
 use rustc_hash::{FxHashSet, FxHasher};
 use std::cell::Cell;
-use std::hash::Hasher;
+use std::hash::{Hash, Hasher};
 
 thread_local! {
     /// Descriptor byte-pointer for the dict/set key type currently being
@@ -342,6 +342,12 @@ pub(crate) fn hash_enum_key(v: i64) -> Option<u64> {
 /// content; boxes and enums structurally through their embedded descriptors;
 /// sequences are walked iteratively; anything else falls back to word
 /// identity (a safe miss for distinct instances, never a misread).
+fn hash_numeric(key: crate::NumericKey) -> u64 {
+    let mut hasher = rustc_hash::FxHasher::default();
+    key.hash(&mut hasher);
+    hasher.finish()
+}
+
 fn hash_any_word(v: i64, visited: &mut FxHashSet<i64>) -> u64 {
     enum Task {
         Value(i64),
@@ -372,6 +378,10 @@ fn hash_any_word(v: i64, visited: &mut FxHashSet<i64>) -> u64 {
             Task::Value(word) => {
                 if word == 0 {
                     hashes.push(one(0));
+                    continue;
+                }
+                if let Some(key) = crate::numeric_key_from_word(word) {
+                    hashes.push(hash_numeric(key));
                     continue;
                 }
                 if word & 1 == 1 {
@@ -621,9 +631,9 @@ fn hash_str(val: i64) -> u64 {
 }
 
 fn hash_any(val: i64) -> u64 {
-    // No static element type to walk; the runtime kind tag plus raw word is
-    // the best available discriminator without re-deriving `classify_key`'s
-    // full dispatch here.
+    if let Some(key) = crate::numeric_key_from_word(val) {
+        return hash_numeric(key);
+    }
     one(val as u64)
 }
 
