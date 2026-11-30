@@ -13,8 +13,8 @@ pub const STR_TAG: i64 = 1;
 /// body-16 and frees through a slab. Stamped once by the allocator, which
 /// already knows the answer, so the hot paths read a bit instead of running
 /// a chunk-table lookup to rediscover it. Literals and foreign pointers keep
-/// this clear: codegen aligns literal data to 4 and the interned char table
-/// strides by 4, so no untagged string address can set it by accident.
+/// this clear: codegen aligns literal data to 8 and the interned char table
+/// strides by 8, so no untagged string address can set it by accident.
 pub const STR_HEAP: i64 = 2;
 
 /// Marks a read-only literal carrying its byte length in the word before its
