@@ -16,13 +16,12 @@
 //! for `copy_typed`'s pointer-remap map, just keyed by the compared pair.
 
 use crate::format::{
-    D_ANY, D_BACKREF, D_BYTES, D_BOOL, D_DICT, D_ENUM, D_F32, D_FLOAT, D_INT, D_LIST, D_NULL,
-    D_NULLABLE,
-    D_OBJ, D_SET, D_STR, D_STRUCT, D_STRUCT_SHARED, D_TUPLE, D_U64, byte, skip,
+    D_ANY, D_BACKREF, D_BOOL, D_BYTES, D_DICT, D_ENUM, D_F32, D_FLOAT, D_INT, D_LIST, D_NULL,
+    D_NULLABLE, D_OBJ, D_SET, D_STR, D_STRUCT, D_STRUCT_SHARED, D_TUPLE, D_U64, byte, skip,
 };
-use rustc_hash::FxHashMap;
 use crate::slab::slot_is_live;
 use crate::{OliveEnum, OliveHashSet, OliveObj, StableVec};
+use rustc_hash::FxHashMap;
 use rustc_hash::FxHashSet;
 
 #[unsafe(no_mangle)]
@@ -638,8 +637,12 @@ fn eq_set(
     }
     visited.insert((a, b));
     let b_elems: Vec<i64> = (0..blen).map(|i| unsafe { *bptr.add(i) }).collect();
-    let (groups, unknown) =
-        bucket_indices(b_elems.iter().copied().map(|w| desc_bucket(w, desc, inner_start)));
+    let (groups, unknown) = bucket_indices(
+        b_elems
+            .iter()
+            .copied()
+            .map(|w| desc_bucket(w, desc, inner_start)),
+    );
     let mut used = vec![false; blen];
     'outer: for i in 0..alen {
         let av = unsafe { *aptr.add(i) };
@@ -719,11 +722,19 @@ fn eq_dict(
     }
     visited.insert((a, b));
     let b_entries: Vec<(i64, i64)> = b_obj.fields.iter().map(|(k, &v)| (k.0, v)).collect();
-    let (groups, unknown) =
-        bucket_indices(b_entries.iter().map(|&(k, _)| desc_bucket(k, desc, key_start)));
+    let (groups, unknown) = bucket_indices(
+        b_entries
+            .iter()
+            .map(|&(k, _)| desc_bucket(k, desc, key_start)),
+    );
     let mut used = vec![false; b_entries.len()];
     'outer: for (ak, &av) in a_obj.fields.iter() {
-        for j in candidate_indices(desc_bucket(ak.0, desc, key_start), &groups, &unknown, b_entries.len()) {
+        for j in candidate_indices(
+            desc_bucket(ak.0, desc, key_start),
+            &groups,
+            &unknown,
+            b_entries.len(),
+        ) {
             if used[j] {
                 continue;
             }
@@ -909,26 +920,18 @@ mod bucket_tests {
 
     #[test]
     fn bucket_candidates_keep_original_order() {
-        let (groups, unknown) = bucket_indices(
-            [Some(BucketKey::Raw(1)), None, Some(BucketKey::Raw(2))]
-                .into_iter(),
-        );
+        let (groups, unknown) =
+            bucket_indices([Some(BucketKey::Raw(1)), None, Some(BucketKey::Raw(2))].into_iter());
         let candidates: Vec<usize> =
             candidate_indices(Some(BucketKey::Raw(1)), &groups, &unknown, 3).collect();
         assert_eq!(candidates, vec![0, 1]);
         let all: Vec<usize> = candidate_indices(None, &groups, &unknown, 3).collect();
         assert_eq!(all, vec![0, 1, 2]);
 
-        let (mixed_groups, mixed_unknown) = bucket_indices(
-            [None, None, Some(BucketKey::Raw(7))].into_iter(),
-        );
-        let merged: Vec<usize> = candidate_indices(
-            Some(BucketKey::Raw(7)),
-            &mixed_groups,
-            &mixed_unknown,
-            3,
-        )
-        .collect();
+        let (mixed_groups, mixed_unknown) =
+            bucket_indices([None, None, Some(BucketKey::Raw(7))].into_iter());
+        let merged: Vec<usize> =
+            candidate_indices(Some(BucketKey::Raw(7)), &mixed_groups, &mixed_unknown, 3).collect();
         assert_eq!(merged, vec![0, 1, 2]);
     }
 }

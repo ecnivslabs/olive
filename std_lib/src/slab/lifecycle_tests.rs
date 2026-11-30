@@ -63,7 +63,10 @@ fn local_enum_freed_under_task_slab_returns_to_local_pool() {
     let task_variant = crate::olive_enum_new(1, 0, 1, 0);
     ACTIVE_SLABS.set(previous);
     drop(slabs);
-    assert_ne!(task_variant, variant, "task arena recycled a local enum slot");
+    assert_ne!(
+        task_variant, variant,
+        "task arena recycled a local enum slot"
+    );
     assert!(!slot_is_live(variant));
 }
 

@@ -975,11 +975,7 @@ pub extern "C" fn olive_list_getslice(
         let out = olive_list_new(len as i64);
         let ov = unsafe { &mut *(out as *mut StableVec) };
         unsafe {
-            std::ptr::copy_nonoverlapping(
-                v.ptr.add(nstart as usize),
-                ov.ptr,
-                len,
-            );
+            std::ptr::copy_nonoverlapping(v.ptr.add(nstart as usize), ov.ptr, len);
         }
         return out;
     }
@@ -1596,8 +1592,9 @@ pub extern "C" fn olive_has_next(iter_ptr: i64) -> i64 {
         if it.has_peeked {
             return 1;
         }
-        let unwrapped =
-            unsafe { crate::python::python_coerce::olive_py_unwrap(it.list_ptr as *mut libc::c_void) };
+        let unwrapped = unsafe {
+            crate::python::python_coerce::olive_py_unwrap(it.list_ptr as *mut libc::c_void)
+        };
         if unwrapped.is_null() {
             return 0;
         }
@@ -1641,10 +1638,9 @@ pub extern "C" fn olive_next(iter_ptr: i64) -> i64 {
                 let val = crate::python::python_coerce::py_to_olive_internal(raw);
                 crate::python::PY_DEC_REF(raw);
                 if crate::python::python_coerce::conversion_failed() {
-                    let msg = crate::python::python_coerce::take_conversion_error()
-                        .unwrap_or_else(|| {
-                            "Python conversion graph is cyclic or too deeply nested".to_string()
-                        });
+                    let msg = crate::python::python_coerce::take_conversion_error().unwrap_or_else(
+                        || "Python conversion graph is cyclic or too deeply nested".to_string(),
+                    );
                     crate::panic::abort_py_coerce(&msg);
                 }
                 val

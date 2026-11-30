@@ -111,14 +111,7 @@ pub(crate) unsafe fn slab_for_addr(
     slab_of: impl Fn(*mut SlabSet) -> *mut GenSlab,
     local_slab: impl FnOnce() -> *mut GenSlab,
 ) -> Option<*mut GenSlab> {
-    unsafe {
-        owner_for_addr(
-            addr,
-            |slab, addr| slab.owns_addr(addr),
-            slab_of,
-            local_slab,
-        )
-    }
+    unsafe { owner_for_addr(addr, |slab, addr| slab.owns_addr(addr), slab_of, local_slab) }
 }
 
 /// Frees `addr` through the slab that owns it. See [`slab_for_addr`].

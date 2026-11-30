@@ -708,7 +708,11 @@ fn future_kind_guarded(ptr: i64) -> Option<i64> {
         let live = plain_live().lock().unwrap();
         if live.contains(&ptr) {
             let kind = unsafe { *(ptr as *const i64) };
-            return if kind == KIND_FUTURE { Some(kind) } else { None };
+            return if kind == KIND_FUTURE {
+                Some(kind)
+            } else {
+                None
+            };
         }
     }
     {

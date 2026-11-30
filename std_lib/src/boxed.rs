@@ -296,7 +296,10 @@ fn free_boxed_inner(ptr: i64) {
     if !crate::slab::check_owned_live(ptr, owns_boxed) {
         return;
     }
-    if !matches!(unsafe { *(ptr as *const i64) }, KIND_FLOAT | KIND_INT | KIND_U64) {
+    if !matches!(
+        unsafe { *(ptr as *const i64) },
+        KIND_FLOAT | KIND_INT | KIND_U64
+    ) {
         return;
     }
     free_boxed_local(ptr);

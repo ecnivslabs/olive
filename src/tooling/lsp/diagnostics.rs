@@ -121,7 +121,12 @@ pub fn publish_params(output: &DiagnoseOutput, main_path: &Path) -> Vec<(String,
         .map(|(id, _)| *id);
     if let Some(id) = main_file_id {
         let empty: Vec<&Diagnostic> = Vec::new();
-        results.push(build_one(output, id, by_file.get(&id).unwrap_or(&empty), &indices));
+        results.push(build_one(
+            output,
+            id,
+            by_file.get(&id).unwrap_or(&empty),
+            &indices,
+        ));
         seen.insert(id);
     }
     for (&id, diags) in &by_file {

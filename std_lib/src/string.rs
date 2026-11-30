@@ -355,9 +355,18 @@ mod get_checked_tests {
     #[test]
     fn unicode_index_returns_whole_scalar() {
         let s = olive_str_internal("a\u{00e9}\u{1f600}");
-        assert_eq!(olive_str_from_ptr(olive_str_get_checked(s, 1, 0)), "\u{00e9}");
-        assert_eq!(olive_str_from_ptr(olive_str_get_checked(s, 2, 0)), "\u{1f600}");
-        assert_eq!(olive_str_from_ptr(olive_str_get_checked(s, -1, 0)), "\u{1f600}");
+        assert_eq!(
+            olive_str_from_ptr(olive_str_get_checked(s, 1, 0)),
+            "\u{00e9}"
+        );
+        assert_eq!(
+            olive_str_from_ptr(olive_str_get_checked(s, 2, 0)),
+            "\u{1f600}"
+        );
+        assert_eq!(
+            olive_str_from_ptr(olive_str_get_checked(s, -1, 0)),
+            "\u{1f600}"
+        );
         crate::olive_free_str(s);
     }
 
@@ -916,7 +925,9 @@ pub extern "C" fn olive_str_char_count(s: i64) -> i64 {
     if s == 0 {
         return 0;
     }
-    String::from_utf8_lossy(olive_str_to_bytes(s)).chars().count() as i64
+    String::from_utf8_lossy(olive_str_to_bytes(s))
+        .chars()
+        .count() as i64
 }
 
 #[unsafe(no_mangle)]

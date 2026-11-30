@@ -167,73 +167,72 @@ fn parse_range(req: &str) -> Range<semver::Version> {
     let Ok(requirement) = VersionReq::parse(req) else {
         return Range::full();
     };
-    requirement.comparators.iter().fold(Range::full(), |acc, cmp| {
-        let mut lower = Version::new(
-            cmp.major,
-            cmp.minor.unwrap_or(0),
-            cmp.patch.unwrap_or(0),
-        );
-        lower.pre = cmp.pre.clone();
-        let upper = |major: u64, minor: u64, patch: u64| Version::new(major, minor, patch);
-        // semver treats `>I.J` as `>=I.(J+1).0` and `<=I.J` as `<I.(J+1).0`.
-        let next_partial = || {
-            if let Some(patch) = cmp.patch {
-                upper(cmp.major, cmp.minor.unwrap_or(0), patch.saturating_add(1))
-            } else if let Some(minor) = cmp.minor {
-                upper(cmp.major, minor.saturating_add(1), 0)
-            } else {
-                upper(cmp.major.saturating_add(1), 0, 0)
-            }
-        };
-        let range = match cmp.op {
-            Op::Greater if cmp.patch.is_none() => {
-                Range::from_range_bounds((Bound::Included(next_partial()), Bound::Unbounded))
-            }
-            Op::Greater => {
-                Range::from_range_bounds((Bound::Excluded(lower), Bound::Unbounded))
-            }
-            Op::GreaterEq => Range::from_range_bounds((Bound::Included(lower), Bound::Unbounded)),
-            Op::Less => Range::from_range_bounds((Bound::Unbounded, Bound::Excluded(lower))),
-            Op::LessEq if cmp.patch.is_none() => {
-                Range::from_range_bounds((Bound::Unbounded, Bound::Excluded(next_partial())))
-            }
-            Op::LessEq => Range::from_range_bounds((Bound::Unbounded, Bound::Included(lower))),
-            Op::Exact | Op::Wildcard => {
-                let end = if cmp.patch.is_some() {
-                    Bound::Included(lower.clone())
+    requirement
+        .comparators
+        .iter()
+        .fold(Range::full(), |acc, cmp| {
+            let mut lower = Version::new(cmp.major, cmp.minor.unwrap_or(0), cmp.patch.unwrap_or(0));
+            lower.pre = cmp.pre.clone();
+            let upper = |major: u64, minor: u64, patch: u64| Version::new(major, minor, patch);
+            // semver treats `>I.J` as `>=I.(J+1).0` and `<=I.J` as `<I.(J+1).0`.
+            let next_partial = || {
+                if let Some(patch) = cmp.patch {
+                    upper(cmp.major, cmp.minor.unwrap_or(0), patch.saturating_add(1))
                 } else if let Some(minor) = cmp.minor {
-                    Bound::Excluded(upper(cmp.major, minor.saturating_add(1), 0))
+                    upper(cmp.major, minor.saturating_add(1), 0)
                 } else {
-                    Bound::Excluded(upper(cmp.major.saturating_add(1), 0, 0))
-                };
-                Range::from_range_bounds((Bound::Included(lower), end))
-            }
-            Op::Tilde => {
-                let end = if let Some(minor) = cmp.minor {
-                    Bound::Excluded(upper(cmp.major, minor.saturating_add(1), 0))
-                } else {
-                    Bound::Excluded(upper(cmp.major.saturating_add(1), 0, 0))
-                };
-                Range::from_range_bounds((Bound::Included(lower), end))
-            }
-            Op::Caret => {
-                let end = if cmp.major > 0 {
                     upper(cmp.major.saturating_add(1), 0, 0)
-                } else if cmp.minor.is_none() {
-                    upper(1, 0, 0)
-                } else if cmp.minor.unwrap() > 0 {
-                    upper(0, cmp.minor.unwrap().saturating_add(1), 0)
-                } else if cmp.patch.is_none() {
-                    upper(0, 1, 0)
-                } else {
-                    upper(0, 0, cmp.patch.unwrap().saturating_add(1))
-                };
-                Range::from_range_bounds((Bound::Included(lower), Bound::Excluded(end)))
-            }
-            _ => Range::full(),
-        };
-        acc.intersection(&range)
-    })
+                }
+            };
+            let range = match cmp.op {
+                Op::Greater if cmp.patch.is_none() => {
+                    Range::from_range_bounds((Bound::Included(next_partial()), Bound::Unbounded))
+                }
+                Op::Greater => Range::from_range_bounds((Bound::Excluded(lower), Bound::Unbounded)),
+                Op::GreaterEq => {
+                    Range::from_range_bounds((Bound::Included(lower), Bound::Unbounded))
+                }
+                Op::Less => Range::from_range_bounds((Bound::Unbounded, Bound::Excluded(lower))),
+                Op::LessEq if cmp.patch.is_none() => {
+                    Range::from_range_bounds((Bound::Unbounded, Bound::Excluded(next_partial())))
+                }
+                Op::LessEq => Range::from_range_bounds((Bound::Unbounded, Bound::Included(lower))),
+                Op::Exact | Op::Wildcard => {
+                    let end = if cmp.patch.is_some() {
+                        Bound::Included(lower.clone())
+                    } else if let Some(minor) = cmp.minor {
+                        Bound::Excluded(upper(cmp.major, minor.saturating_add(1), 0))
+                    } else {
+                        Bound::Excluded(upper(cmp.major.saturating_add(1), 0, 0))
+                    };
+                    Range::from_range_bounds((Bound::Included(lower), end))
+                }
+                Op::Tilde => {
+                    let end = if let Some(minor) = cmp.minor {
+                        Bound::Excluded(upper(cmp.major, minor.saturating_add(1), 0))
+                    } else {
+                        Bound::Excluded(upper(cmp.major.saturating_add(1), 0, 0))
+                    };
+                    Range::from_range_bounds((Bound::Included(lower), end))
+                }
+                Op::Caret => {
+                    let end = if cmp.major > 0 {
+                        upper(cmp.major.saturating_add(1), 0, 0)
+                    } else if cmp.minor.is_none() {
+                        upper(1, 0, 0)
+                    } else if cmp.minor.unwrap() > 0 {
+                        upper(0, cmp.minor.unwrap().saturating_add(1), 0)
+                    } else if cmp.patch.is_none() {
+                        upper(0, 1, 0)
+                    } else {
+                        upper(0, 0, cmp.patch.unwrap().saturating_add(1))
+                    };
+                    Range::from_range_bounds((Bound::Included(lower), Bound::Excluded(end)))
+                }
+                _ => Range::full(),
+            };
+            acc.intersection(&range)
+        })
 }
 
 #[cfg(test)]

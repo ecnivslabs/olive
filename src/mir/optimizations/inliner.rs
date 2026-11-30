@@ -89,15 +89,11 @@ impl Inliner {
                                 // Don't inline a callee on a recursion cycle
                                 // (direct or mutual); it re-grows every pass to
                                 // the depth limit and leaves a broken body.
-                                let recursive = match self
-                                    .recursive_functions
-                                    .lock()
-                                    .unwrap()
-                                    .as_ref()
-                                {
-                                    Some(set) => set.contains(name),
-                                    None => Self::reaches(name, name, fn_map),
-                                };
+                                let recursive =
+                                    match self.recursive_functions.lock().unwrap().as_ref() {
+                                        Some(set) => set.contains(name),
+                                        None => Self::reaches(name, name, fn_map),
+                                    };
                                 if recursive {
                                     continue;
                                 }
@@ -482,8 +478,10 @@ mod tests {
         let b = func("b", vec![local_decl()], vec![call("a")], 0);
         let c = func("c", vec![local_decl()], vec![call("c")], 0);
         let plain = func("plain", vec![local_decl()], vec![], 0);
-        let fn_map: HashMap<String, MirFunction> =
-            [a, b, c, plain].into_iter().map(|f| (f.name.clone(), f)).collect();
+        let fn_map: HashMap<String, MirFunction> = [a, b, c, plain]
+            .into_iter()
+            .map(|f| (f.name.clone(), f))
+            .collect();
         let inliner = Inliner::new();
         inliner.prepare(&fn_map);
         let guard = inliner.recursive_functions.lock().unwrap();

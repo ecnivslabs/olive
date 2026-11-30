@@ -18,14 +18,7 @@ impl<M: Module> CraneliftCodegen<M> {
         op: &Operand,
     ) -> Value {
         Self::translate_aggregate_elem_with(
-            func_mir,
-            builder,
-            vars,
-            string_ids,
-            module,
-            func_ids,
-            op,
-            true,
+            func_mir, builder, vars, string_ids, module, func_ids, op, true,
         )
     }
 
@@ -43,14 +36,7 @@ impl<M: Module> CraneliftCodegen<M> {
         op: &Operand,
     ) -> Value {
         Self::translate_aggregate_elem_with(
-            func_mir,
-            builder,
-            vars,
-            string_ids,
-            module,
-            func_ids,
-            op,
-            false,
+            func_mir, builder, vars, string_ids, module, func_ids, op, false,
         )
     }
 

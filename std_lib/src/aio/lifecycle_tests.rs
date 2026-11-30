@@ -425,7 +425,7 @@ fn pending_combinators_park_instead_of_requeueing() {
                     cached: 0,
                     terminal: AtomicBool::new(false),
                     poll_lock: AtomicBool::new(false),
-        arg_count: 0,
+                    arg_count: 0,
                 },
             );
         }
@@ -593,7 +593,7 @@ fn direct_and_executor_polls_have_single_driver() {
                 cached: 0,
                 terminal: AtomicBool::new(false),
                 poll_lock: AtomicBool::new(false),
-        arg_count: 0,
+                arg_count: 0,
             },
         );
     }
@@ -661,7 +661,7 @@ fn direct_poll_publishes_registered_task() {
                 cached: 0,
                 terminal: AtomicBool::new(false),
                 poll_lock: AtomicBool::new(false),
-        arg_count: 0,
+                arg_count: 0,
             },
         );
     }
@@ -807,7 +807,7 @@ fn completed_sm_future_can_be_awaited_twice() {
                 cached: 0,
                 terminal: AtomicBool::new(false),
                 poll_lock: AtomicBool::new(false),
-        arg_count: 0,
+                arg_count: 0,
             },
         );
     }
@@ -840,7 +840,7 @@ fn completed_sm_future_remains_pinned_until_poll_guard_exits() {
                 cached: 0,
                 terminal: AtomicBool::new(false),
                 poll_lock: AtomicBool::new(false),
-        arg_count: 0,
+                arg_count: 0,
             },
         );
     }
@@ -885,7 +885,7 @@ fn freeing_running_sm_future_defers_handle_release() {
                 cached: 0,
                 terminal: AtomicBool::new(false),
                 poll_lock: AtomicBool::new(false),
-        arg_count: 0,
+                arg_count: 0,
             },
         );
     }
@@ -931,7 +931,7 @@ fn cancel_parent_unregisters_from_child_waiters() {
                 cached: 0,
                 terminal: AtomicBool::new(false),
                 poll_lock: AtomicBool::new(false),
-        arg_count: 0,
+                arg_count: 0,
             },
         );
     }
@@ -955,7 +955,7 @@ fn cancel_parent_unregisters_from_child_waiters() {
                 cached: 0,
                 terminal: AtomicBool::new(false),
                 poll_lock: AtomicBool::new(false),
-        arg_count: 0,
+                arg_count: 0,
             },
         );
     }
@@ -1042,7 +1042,7 @@ fn sm_frame_reclaimed_on_executor_complete() {
                 cached: 0,
                 terminal: AtomicBool::new(false),
                 poll_lock: AtomicBool::new(false),
-        arg_count: 0,
+                arg_count: 0,
             },
         );
     }

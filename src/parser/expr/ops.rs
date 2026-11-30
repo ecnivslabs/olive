@@ -347,10 +347,7 @@ impl Parser {
                     let int_tok = self.peek().clone();
                     self.advance();
                     let literal_end = self.pos;
-                    let base = Expr::new(
-                        ExprKind::Integer(i64::MIN),
-                        Self::tok_span(&int_tok),
-                    );
+                    let base = Expr::new(ExprKind::Integer(i64::MIN), Self::tok_span(&int_tok));
                     let mut operand = self.parse_power_from(base)?;
                     if self.pos == literal_end {
                         operand.span = self.span_from(&start);

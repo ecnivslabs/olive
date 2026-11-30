@@ -485,22 +485,22 @@ impl<M: Module> CraneliftCodegen<M> {
                 let done = builder.create_block();
                 builder.append_block_param(done, types::I64);
                 let nonnull = builder.ins().icmp_imm(IntCC::NotEqual, *captured_word, 0);
-                builder.ins().brif(nonnull, copy, &[], done, &[BlockArg::Value(zero)]);
+                builder
+                    .ins()
+                    .brif(nonnull, copy, &[], done, &[BlockArg::Value(zero)]);
                 builder.seal_block(copy);
                 builder.switch_to_block(copy);
-                let tagged = builder.ins().load(types::I64, MemFlags::new(), *captured_word, 16);
+                let tagged = builder
+                    .ins()
+                    .load(types::I64, MemFlags::new(), *captured_word, 16);
                 let desc = builder.ins().band_imm(tagged, !7);
                 builder.ins().jump(done, &[BlockArg::Value(desc)]);
                 builder.seal_block(done);
                 builder.switch_to_block(done);
                 builder.block_params(done)[0]
             } else {
-                let desc = type_descriptor(
-                    ty,
-                    &self.struct_fields,
-                    &self.field_types,
-                    &self.enum_defs,
-                );
+                let desc =
+                    type_descriptor(ty, &self.struct_fields, &self.field_types, &self.enum_defs);
                 self.intern_attr_string(&desc);
                 let data_id = self.string_ids[&desc];
                 super::setup::strings::literal_body(&mut builder, &mut self.module, data_id)
