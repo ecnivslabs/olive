@@ -109,12 +109,19 @@ pub extern "C" fn olive_list_getslice_typed(
         let s = &*(ptr as *const StableVec);
         (s.kind, s.ptr, s.len)
     };
-    let idxs = crate::list::slice_indices(elen as i64, start, stop, step, flags);
-    let new = crate::list::olive_list_new(idxs.len() as i64);
+    let (nstart, nstop, nstep) = crate::list::slice_bounds(elen as i64, start, stop, step, flags);
+    let idxs = (nstep != 1 || nstart > nstop)
+        .then(|| crate::list::slice_indices(elen as i64, start, stop, step, flags));
+    let len = idxs.as_ref().map_or((nstop - nstart) as usize, Vec::len);
+    let new = crate::list::olive_list_new(len as i64);
     COPY_VISITED.with(|v| {
         let mut visited = v.borrow_mut();
         visited.clear();
-        for (j, &i) in idxs.iter().enumerate() {
+        for j in 0..len {
+            let i = match &idxs {
+                Some(idxs) => idxs[j],
+                None => (nstart as usize) + j,
+            };
             let mut pos = 1usize;
             let c = copy_val(
                 unsafe { *eptr.add(i) },

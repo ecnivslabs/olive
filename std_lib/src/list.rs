@@ -921,7 +921,15 @@ pub(crate) fn slice_bounds(
 /// Resolves a Python slice to the selected indices via `slice_bounds`.
 pub(crate) fn slice_indices(len: i64, start: i64, stop: i64, step: i64, flags: i64) -> Vec<usize> {
     let (start, stop, step) = slice_bounds(len, start, stop, step, flags);
-    let mut out = Vec::new();
+    let stride = step.unsigned_abs() as usize;
+    let expected = if step > 0 && stop > start {
+        ((stop - start) as usize).div_ceil(stride)
+    } else if step < 0 && start > stop {
+        ((start - stop) as usize).div_ceil(stride)
+    } else {
+        0
+    };
+    let mut out = Vec::with_capacity(expected);
     let mut i = start;
     if step > 0 {
         while i < stop {
@@ -961,6 +969,20 @@ pub extern "C" fn olive_list_getslice(
         return olive_list_new(0);
     }
     let v = unsafe { &*(ptr as *const StableVec) };
+    let (nstart, nstop, nstep) = slice_bounds(v.len as i64, start, stop, step, flags);
+    if nstep == 1 && nstart <= nstop {
+        let len = (nstop - nstart) as usize;
+        let out = olive_list_new(len as i64);
+        let ov = unsafe { &mut *(out as *mut StableVec) };
+        unsafe {
+            std::ptr::copy_nonoverlapping(
+                v.ptr.add(nstart as usize),
+                ov.ptr,
+                len,
+            );
+        }
+        return out;
+    }
     let idxs = slice_indices(v.len as i64, start, stop, step, flags);
     let out = olive_list_new(idxs.len() as i64);
     let ov = unsafe { &mut *(out as *mut StableVec) };

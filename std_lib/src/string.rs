@@ -237,19 +237,19 @@ pub extern "C" fn olive_str_getslice(s: i64, start: i64, stop: i64, step: i64, f
         if nstart >= nstop {
             return olive_str_internal("");
         }
-        let from = match nstart {
-            0 => 0,
-            _ => text
-                .char_indices()
-                .nth(nstart as usize)
-                .map(|(b, _)| b)
-                .unwrap_or(text.len()),
-        };
-        let to = text
-            .char_indices()
-            .nth(nstop as usize)
-            .map(|(b, _)| b)
-            .unwrap_or(text.len());
+        if char_len == text.len() as i64 {
+            return olive_str_internal(&text[nstart as usize..nstop as usize]);
+        }
+        let (mut from, mut to) = (text.len(), text.len());
+        for (index, (byte, _)) in text.char_indices().enumerate() {
+            if index == nstart as usize {
+                from = byte;
+            }
+            if index == nstop as usize {
+                to = byte;
+                break;
+            }
+        }
         return olive_str_internal(&text[from..to]);
     }
     // Raw operands: slice_indices renormalizes, and a pre-normalized negative
