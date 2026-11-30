@@ -32,7 +32,11 @@ fn main():
     print(aggs.contains([1.0]))
     let e: Any = Circle(5)
     print(e[0])
+    let pairs = [(1, 2), (3, 4)]
+    let comp: dict[(int, int), int] = {k: k[0] + k[1] for k in pairs}
+    print(comp.get((1, 2), -1))
+    print(len(comp))
 "#,
-        "True\n1\n2\n2\n5\n5\n-1\n1\n20\n7\nTrue\n5\n",
+        "True\n1\n2\n2\n5\n5\n-1\n1\n20\n7\nTrue\n5\n3\n2\n",
     );
 }

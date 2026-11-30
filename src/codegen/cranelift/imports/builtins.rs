@@ -173,7 +173,7 @@ pub(crate) fn drop_descriptor_type<'a>(
     }
 }
 
-pub(super) static KNOWN_RUNTIME_IMPORTS: [&str; 731] = [
+pub(super) static KNOWN_RUNTIME_IMPORTS: [&str; 732] = [
     "__olive_alloc",
     "__olive_any_add",
     "__olive_any_check_method",
@@ -531,6 +531,7 @@ pub(super) static KNOWN_RUNTIME_IMPORTS: [&str; 731] = [
     "__olive_obj_remove",
     "__olive_obj_set",
     "__olive_obj_set_replacing_typed",
+    "__olive_obj_set_typed",
     "__olive_obj_setdefault",
     "__olive_obj_unerase",
     "__olive_obj_update",

@@ -791,16 +791,27 @@ impl<'a> MirBuilder<'a> {
                 let k = self.coerce_to_hashable(k_op, k_expr, &key_box_ty);
                 let v_op = self.lower_expr(v_expr);
                 let v = self.coerce_to_elem(v_op, v_expr, &val_box_ty);
-                let set_id = Operand::Constant(Constant::Function("__olive_obj_set".to_string()));
+                let typed = Self::type_needs_key_descriptor(&key_box_ty);
+                let (set_name, extra) = if typed {
+                    let desc = crate::semantic::type_descriptor::type_descriptor(
+                        &key_box_ty,
+                        &self.struct_fields,
+                        &self.struct_field_types,
+                        &self.enum_defs,
+                    );
+                    (
+                        "__olive_obj_set_typed",
+                        Some(Operand::Constant(Constant::Str(desc))),
+                    )
+                } else {
+                    ("__olive_obj_set", None)
+                };
+                let set_id = Operand::Constant(Constant::Function(set_name.to_string()));
                 let tmp = self.new_local(Type::Any, None, false);
+                let mut args = vec![Operand::Copy(result_local), k, v];
+                args.extend(extra);
                 self.push_statement(
-                    StatementKind::Assign(
-                        tmp,
-                        Rvalue::Call {
-                            func: set_id,
-                            args: vec![Operand::Copy(result_local), k, v],
-                        },
-                    ),
+                    StatementKind::Assign(tmp, Rvalue::Call { func: set_id, args }),
                     span,
                 );
             } else if let Some(e_expr) = single_elt {

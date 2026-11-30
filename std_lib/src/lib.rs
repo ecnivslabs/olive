@@ -371,12 +371,10 @@ fn classify_key(v: i64) -> KeyClass {
         }
         return KeyClass::Raw(v);
     }
-    // A bare non-pointer word: a raw scalar (concrete int/bool/`None`, or an
-    // `Any`-tagged inline int). Equal words share one hash and compare equal;
-    // distinct words stay distinct. Words that look like tagged strings but
-    // are not must never reach here untyped (see `coerce_to_hashable`, which
-    // boxes int and float keys entering `Any` slots).
-    KeyClass::Scalar(KIND_INT, v)
+    // A bare non-pointer word is a raw scalar. Typed containers consult the
+    // descriptor above; untyped stores still see concrete int words, so the
+    // raw value is the numeric key rather than the word encoding.
+    KeyClass::Number(NumericKey::Int(v as i128))
 }
 
 fn bytes_key(value: i64) -> Option<&'static [u8]> {

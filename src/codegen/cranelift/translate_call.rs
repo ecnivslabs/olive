@@ -740,6 +740,14 @@ impl<M: Module> CraneliftCodegen<M> {
                         final_args.push(raw);
                         continue;
                     }
+                    if resolved_name == "__olive_obj_set_typed"
+                        && i == 3
+                        && matches!(args.get(i), Some(Operand::Constant(Constant::Str(_))))
+                    {
+                        let raw = builder.ins().band_imm(arg, !7);
+                        final_args.push(raw);
+                        continue;
+                    }
                     let is_str_arg = if let Some(entry) = ffi_entry
                         && i < entry.params.len()
                     {

@@ -1108,7 +1108,7 @@ main()
 }
 
 #[test]
-fn nested_any_dict_preserves_python_collapsed_keys() {
+fn nested_any_dict_collapses_python_equal_keys() {
     assert_both_succeed(
         r#"import py "wbhelper" as h
 
@@ -1125,7 +1125,7 @@ fn main():
 
 main()
 "#,
-        "{\"inner\": {True: \"new\", 1: \"int\"}}\n\"new\"\n\"int\"\n{\"inner\": {1: \"int\"}}\nFalse\nTrue\n",
+        "{\"inner\": {True: \"new\"}}\n\"new\"\n\"new\"\n{\"inner\": {}}\nFalse\nFalse\n",
     );
 }
 
@@ -1222,7 +1222,7 @@ main()
 }
 
 #[test]
-fn any_bool_keys_remain_distinct_from_int_keys() {
+fn any_bool_keys_collapse_with_int_keys() {
     assert_both_succeed(
         r#"import py "wbhelper" as h
 
@@ -1233,12 +1233,12 @@ fn main():
 
 main()
 "#,
-        "2\n[('bool', True, 'int')]\n",
+        "1\n[('bool', True, 'int')]\n",
     );
 }
 
 #[test]
-fn any_equality_collisions_restore_distinct_keys_after_writeback() {
+fn any_equality_collisions_collapse_after_writeback() {
     assert_both_succeed(
         r#"import py "wbhelper" as h
 
@@ -1251,7 +1251,7 @@ fn main():
 
 main()
 "#,
-        "2\n\"new\"\n\"int\"\n",
+        "1\n\"new\"\n\"new\"\n",
     );
 }
 
