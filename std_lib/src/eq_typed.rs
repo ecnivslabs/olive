@@ -347,22 +347,77 @@ fn bucket_indices(
     (groups, unknown)
 }
 
-fn candidate_indices(
-    key: Option<BucketKey<'_>>,
-    groups: &FxHashMap<BucketKey<'_>, Vec<usize>>,
-    unknown: &[usize],
-    len: usize,
-) -> Vec<usize> {
-    let mut candidates = match key {
-        Some(key) => {
-            let mut v = groups.get(&key).cloned().unwrap_or_default();
-            v.extend_from_slice(unknown);
-            v
+/// Ascending candidate indices without allocating or sorting. Both input
+/// slices are pushed by `enumerate`, so each is already sorted and disjoint.
+struct Merge<'a> {
+    group: &'a [usize],
+    unknown: &'a [usize],
+    gi: usize,
+    ui: usize,
+}
+
+impl Iterator for Merge<'_> {
+    type Item = usize;
+
+    fn next(&mut self) -> Option<usize> {
+        match (self.group.get(self.gi), self.unknown.get(self.ui)) {
+            (Some(&g), Some(&u)) => {
+                if g < u {
+                    self.gi += 1;
+                    Some(g)
+                } else {
+                    self.ui += 1;
+                    Some(u)
+                }
+            }
+            (Some(&g), None) => {
+                self.gi += 1;
+                Some(g)
+            }
+            (None, Some(&u)) => {
+                self.ui += 1;
+                Some(u)
+            }
+            (None, None) => None,
         }
-        None => (0..len).collect(),
-    };
-    candidates.sort_unstable();
-    candidates
+    }
+}
+
+enum Candidates<'a> {
+    All(std::ops::Range<usize>),
+    Merge(Merge<'a>),
+}
+
+impl Iterator for Candidates<'_> {
+    type Item = usize;
+
+    fn next(&mut self) -> Option<usize> {
+        match self {
+            Candidates::All(range) => range.next(),
+            Candidates::Merge(merge) => merge.next(),
+        }
+    }
+}
+
+fn candidate_indices<'a>(
+    key: Option<BucketKey<'a>>,
+    groups: &'a FxHashMap<BucketKey<'a>, Vec<usize>>,
+    unknown: &'a [usize],
+    len: usize,
+) -> Candidates<'a> {
+    match key {
+        Some(key) => {
+            let empty: &[usize] = &[];
+            let group = groups.get(&key).map(Vec::as_slice).unwrap_or(empty);
+            Candidates::Merge(Merge {
+                group,
+                unknown,
+                gi: 0,
+                ui: 0,
+            })
+        }
+        None => Candidates::All(0..len),
+    }
 }
 
 /// Structural equality for two sets through mutual containment, or `None`
@@ -844,10 +899,10 @@ mod bucket_tests {
     #[test]
     fn typed_aggregate_keys_stay_unknown() {
         let tuple_desc = [crate::format::D_TUPLE, D_INT, D_INT];
-        assert!(desc_bucket(0, tuple_desc.as_ptr() as *const u8, 0).is_none());
+        assert!(desc_bucket(0, tuple_desc.as_ptr(), 0).is_none());
         let scalar_desc = [D_INT];
         assert_eq!(
-            desc_bucket(0, scalar_desc.as_ptr() as *const u8, 0),
+            desc_bucket(0, scalar_desc.as_ptr(), 0),
             Some(BucketKey::Raw(0))
         );
     }
@@ -858,9 +913,22 @@ mod bucket_tests {
             [Some(BucketKey::Raw(1)), None, Some(BucketKey::Raw(2))]
                 .into_iter(),
         );
-        let candidates = candidate_indices(Some(BucketKey::Raw(1)), &groups, &unknown, 3);
+        let candidates: Vec<usize> =
+            candidate_indices(Some(BucketKey::Raw(1)), &groups, &unknown, 3).collect();
         assert_eq!(candidates, vec![0, 1]);
-        let all = candidate_indices(None, &groups, &unknown, 3);
+        let all: Vec<usize> = candidate_indices(None, &groups, &unknown, 3).collect();
         assert_eq!(all, vec![0, 1, 2]);
+
+        let (mixed_groups, mixed_unknown) = bucket_indices(
+            [None, None, Some(BucketKey::Raw(7))].into_iter(),
+        );
+        let merged: Vec<usize> = candidate_indices(
+            Some(BucketKey::Raw(7)),
+            &mixed_groups,
+            &mixed_unknown,
+            3,
+        )
+        .collect();
+        assert_eq!(merged, vec![0, 1, 2]);
     }
 }
