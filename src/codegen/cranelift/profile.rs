@@ -25,6 +25,20 @@ pub(crate) struct Profile {
     pub(crate) toolchain: u64,
 }
 
+/// A zero fingerprint means the compiler could not read its own binary, or
+/// the profile predates toolchain stamping. Neither identifies a toolchain,
+/// so neither may match, even when both sides are zero.
+pub(crate) fn toolchain_matches(stored: u64, current: u64) -> bool {
+    stored != 0 && current != 0 && stored == current
+}
+
+pub(crate) fn toolchain_valid(profile: &Profile) -> bool {
+    toolchain_matches(
+        profile.toolchain,
+        crate::compile::cache::toolchain_fingerprint(),
+    )
+}
+
 impl CraneliftCodegen<JITModule> {
     /// Keyed by name, not position -- a rebuild can add/remove/reorder functions.
     pub(crate) fn export_profile(&mut self) -> Profile {
@@ -70,7 +84,7 @@ impl<M: Module> CraneliftCodegen<M> {
     /// mean the sites mean the same thing.
     /// Returns count applied, so a caller can report a real number.
     pub(crate) fn apply_profile(&mut self, profile: &Profile) -> usize {
-        if profile.toolchain != crate::compile::cache::toolchain_fingerprint() {
+        if !toolchain_valid(profile) {
             return 0;
         }
         let (_, ranges) = self.count_any_add_sites();
@@ -116,6 +130,15 @@ mod tests {
         assert_eq!(profile.functions["driver"].hotcount, 10);
         assert_eq!(profile.functions["f"].hotcount, 10);
         assert_eq!(profile.functions["f"].any_add_sites, vec![8]);
+    }
+
+    #[test]
+    fn toolchain_match_rejects_unknown_stamps() {
+        assert!(!super::toolchain_matches(0, 0));
+        assert!(!super::toolchain_matches(0, 7));
+        assert!(!super::toolchain_matches(7, 0));
+        assert!(!super::toolchain_matches(7, 8));
+        assert!(super::toolchain_matches(7, 7));
     }
 
     #[test]

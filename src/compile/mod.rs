@@ -178,7 +178,10 @@ pub fn compile_and_emit(
             None
         }
     });
-    let hot_functions = profile.as_ref().map(pgo::hot_functions);
+    let hot_functions = profile
+        .as_ref()
+        .filter(|profile| crate::codegen::cranelift::profile::toolchain_valid(profile))
+        .map(pgo::hot_functions);
 
     let out = match run_pipeline_opt(filename, release, hot_functions, explain_copies) {
         Ok(o) => o,
