@@ -16,7 +16,8 @@
 //! for `copy_typed`'s pointer-remap map, just keyed by the compared pair.
 
 use crate::format::{
-    D_ANY, D_BACKREF, D_BYTES, D_BOOL, D_ENUM, D_F32, D_FLOAT, D_INT, D_LIST, D_NULL, D_NULLABLE,
+    D_ANY, D_BACKREF, D_BYTES, D_BOOL, D_DICT, D_ENUM, D_F32, D_FLOAT, D_INT, D_LIST, D_NULL,
+    D_NULLABLE,
     D_OBJ, D_SET, D_STR, D_STRUCT, D_STRUCT_SHARED, D_TUPLE, D_U64, byte, skip,
 };
 use rustc_hash::FxHashMap;
