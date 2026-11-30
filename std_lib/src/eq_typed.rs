@@ -19,6 +19,7 @@ use crate::format::{
     D_ANY, D_BACKREF, D_BYTES, D_DICT, D_ENUM, D_LIST, D_NULLABLE, D_SET, D_STR, D_STRUCT,
     D_STRUCT_SHARED, D_TUPLE, byte, skip,
 };
+use rustc_hash::FxHashMap;
 use crate::slab::slot_is_live;
 use crate::{OliveEnum, OliveHashSet, OliveObj, StableVec};
 use rustc_hash::FxHashSet;
@@ -260,6 +261,107 @@ pub(crate) fn eq_seq_keys(a: i64, b: i64, visited: &mut FxHashSet<(i64, i64)>) -
     Some(true)
 }
 
+/// An equality-implied bucket for a word. Two words in different concrete
+/// buckets can never compare equal, so the pairwise containment loops can
+/// skip them. Everything not proven leaf-equal goes into `None`, the unknown
+/// bucket, which is always a candidate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum BucketKey<'a> {
+    Raw(i64),
+    Str(&'a [u8]),
+    Bytes(&'a [u8]),
+    Scalar(i64, i64),
+    Zero,
+}
+
+fn any_bucket(word: i64) -> Option<BucketKey<'static>> {
+    if word == 0 {
+        return Some(BucketKey::Zero);
+    }
+    if crate::string::is_live_str_word(word) {
+        return Some(BucketKey::Str(crate::string::olive_str_to_bytes(word)));
+    }
+    if word & 7 != 0 || !crate::is_active_object(word) {
+        return Some(BucketKey::Raw(word));
+    }
+    let kind = unsafe { *(word as *const i64) };
+    if crate::is_kind(word, crate::KIND_BYTES) {
+        return Some(BucketKey::Bytes(unsafe {
+            (*(word as *const crate::bytes::OliveBytes)).as_slice()
+        }));
+    }
+    if matches!(kind, crate::KIND_INT | crate::KIND_U64 | crate::KIND_FLOAT)
+        && crate::is_kind(word, kind)
+    {
+        return Some(BucketKey::Scalar(
+            kind,
+            unsafe { &*(word as *const crate::boxed::OliveBoxed) }.bits,
+        ));
+    }
+    None
+}
+
+/// Descriptor-driven twin of `any_bucket`. Follows only structurally inert
+/// tags; aggregates and `D_ANY` stay unknown so no equality path is skipped.
+fn desc_bucket(word: i64, desc: *const u8, pos: usize) -> Option<BucketKey<'static>> {
+    let mut p = pos;
+    for _ in 0..64 {
+        let tag = unsafe { byte(desc, p) };
+        p += 1;
+        match tag {
+            D_STR => {
+                return crate::string::is_live_str_word(word)
+                    .then(|| BucketKey::Str(crate::string::olive_str_to_bytes(word)));
+            }
+            D_NULLABLE => {
+                if word == 0 {
+                    return Some(BucketKey::Zero);
+                }
+            }
+            D_BACKREF => {
+                let hi = unsafe { byte(desc, p) } as usize;
+                let lo = unsafe { byte(desc, p + 1) } as usize;
+                p = (hi << 8) | lo;
+            }
+            D_ANY | D_BYTES => return None,
+            _ => return Some(BucketKey::Raw(word)),
+        }
+    }
+    None
+}
+
+fn bucket_indices(
+    buckets: impl Iterator<Item = Option<BucketKey<'static>>>,
+) -> (FxHashMap<BucketKey<'static>, Vec<usize>>, Vec<usize>) {
+    let mut groups: FxHashMap<BucketKey<'static>, Vec<usize>> = FxHashMap::default();
+    let mut unknown = Vec::new();
+    for (index, bucket) in buckets.enumerate() {
+        match bucket {
+            Some(key) => groups.entry(key).or_default().push(index),
+            None => unknown.push(index),
+        }
+    }
+    (groups, unknown)
+}
+
+fn candidate_indices(
+    key: Option<BucketKey<'_>>,
+    groups: &FxHashMap<BucketKey<'_>, Vec<usize>>,
+    unknown: &[usize],
+    len: usize,
+) -> Vec<usize> {
+    let mut candidates = match key {
+        Some(key) => {
+            let mut v = groups.get(&key).cloned().unwrap_or_default();
+            v.extend_from_slice(unknown);
+            v
+        }
+        None => (0..len).collect(),
+    };
+    candidates.sort_unstable();
+    candidates
+}
+
 /// Structural equality for two sets through mutual containment, or `None`
 /// when either side is not a live set. Greedy first-match pairing is exact
 /// for transitive equality, matching the typed set comparison.
@@ -292,10 +394,11 @@ pub(crate) fn eq_set_keys(a: i64, b: i64, visited: &mut FxHashSet<(i64, i64)>) -
     }
     visited.insert((a, b));
     let b_elems: Vec<i64> = (0..blen).map(|i| unsafe { *bptr.add(i) }).collect();
+    let (groups, unknown) = bucket_indices(b_elems.iter().copied().map(any_bucket));
     let mut used = vec![false; blen];
     'outer: for i in 0..alen {
         let av = unsafe { *aptr.add(i) };
-        for j in 0..blen {
+        for j in candidate_indices(any_bucket(av), &groups, &unknown, blen) {
             if !used[j] && eq_any_words(av, b_elems[j], visited) {
                 used[j] = true;
                 continue 'outer;
@@ -338,9 +441,11 @@ pub(crate) fn eq_dict_keys(a: i64, b: i64, visited: &mut FxHashSet<(i64, i64)>) 
     }
     visited.insert((a, b));
     let b_entries: Vec<(i64, i64)> = bmap.iter().map(|(k, &v)| (k.0, v)).collect();
+    let (groups, unknown) = bucket_indices(b_entries.iter().map(|&(k, _)| any_bucket(k)));
     let mut used = vec![false; b_entries.len()];
     'outer: for (ak, av) in amap.iter().map(|(k, &v)| (k.0, v)) {
-        for (j, &(bk, bv)) in b_entries.iter().enumerate() {
+        for j in candidate_indices(any_bucket(ak), &groups, &unknown, b_entries.len()) {
+            let (bk, bv) = b_entries[j];
             if !used[j] && eq_any_words(ak, bk, visited) && eq_any_words(av, bv, visited) {
                 used[j] = true;
                 continue 'outer;
@@ -474,17 +579,20 @@ fn eq_set(
         return false;
     }
     visited.insert((a, b));
+    let b_elems: Vec<i64> = (0..blen).map(|i| unsafe { *bptr.add(i) }).collect();
+    let (groups, unknown) =
+        bucket_indices(b_elems.iter().copied().map(|w| desc_bucket(w, desc, inner_start)));
     let mut used = vec![false; blen];
     'outer: for i in 0..alen {
         let av = unsafe { *aptr.add(i) };
-        for (j, u) in used.iter_mut().enumerate() {
-            if *u {
+        for j in candidate_indices(desc_bucket(av, desc, inner_start), &groups, &unknown, blen) {
+            if used[j] {
                 continue;
             }
-            let bv = unsafe { *bptr.add(j) };
+            let bv = b_elems[j];
             let mut p = inner_start;
             if eq_val(av, bv, desc, &mut p, visited) {
-                *u = true;
+                used[j] = true;
                 continue 'outer;
             }
         }
@@ -553,10 +661,12 @@ fn eq_dict(
     }
     visited.insert((a, b));
     let b_entries: Vec<(i64, i64)> = b_obj.fields.iter().map(|(k, &v)| (k.0, v)).collect();
+    let (groups, unknown) =
+        bucket_indices(b_entries.iter().map(|&(k, _)| desc_bucket(k, desc, key_start)));
     let mut used = vec![false; b_entries.len()];
     'outer: for (ak, &av) in a_obj.fields.iter() {
-        for (j, u) in used.iter_mut().enumerate() {
-            if *u {
+        for j in candidate_indices(desc_bucket(ak.0, desc, key_start), &groups, &unknown, b_entries.len()) {
+            if used[j] {
                 continue;
             }
             let (bk, bv) = b_entries[j];
@@ -566,7 +676,7 @@ fn eq_dict(
             }
             let mut vp = val_start;
             if eq_val(av, bv, desc, &mut vp, visited) {
-                *u = true;
+                used[j] = true;
                 continue 'outer;
             }
         }
@@ -668,4 +778,75 @@ fn eq_enum(
         }
     }
     tags_match && payload_equal
+}
+
+#[cfg(test)]
+mod bucket_tests {
+    use super::*;
+
+    fn set_from(words: &[i64]) -> i64 {
+        let ptr = crate::set::olive_set_new(words.len() as i64);
+        for &word in words {
+            crate::set::olive_set_add(ptr, word);
+        }
+        ptr
+    }
+
+    #[test]
+    fn any_bucket_separates_proven_leaf_kinds() {
+        let int = crate::boxed::olive_box_int(7);
+        let float = crate::boxed::olive_box_float(7.0);
+        let string = crate::olive_str_internal("7");
+        assert_ne!(any_bucket(int), any_bucket(float));
+        assert_ne!(any_bucket(int), any_bucket(string));
+        assert_eq!(any_bucket(int), any_bucket(crate::boxed::olive_box_int(7)));
+        assert_eq!(
+            any_bucket(string),
+            any_bucket(crate::olive_str_internal("7"))
+        );
+        assert!(any_bucket(crate::list::olive_list_new(0)).is_none());
+    }
+
+    #[test]
+    fn reversed_scalar_sets_still_compare_equal() {
+        let a = set_from(&[1, 2, 3, 4]);
+        let b = set_from(&[4, 3, 2, 1]);
+        let mut visited = FxHashSet::default();
+        assert_eq!(eq_set_keys(a, b, &mut visited), Some(true));
+        crate::olive_free_any(a);
+    }
+
+    #[test]
+    fn distinct_string_pointers_compare_equal() {
+        let sa = crate::olive_str_internal("same");
+        let sb = crate::olive_str_internal("same");
+        assert_ne!(sa, sb);
+        let a = set_from(&[sa]);
+        let b = set_from(&[sb]);
+        let mut visited = FxHashSet::default();
+        assert_eq!(eq_set_keys(a, b, &mut visited), Some(true));
+        crate::olive_free_any(a);
+    }
+
+    #[test]
+    fn typed_reversed_int_set_compares_equal() {
+        let descriptor = [D_SET, crate::format::D_INT];
+        let desc = descriptor.as_ptr() as i64;
+        let a = set_from(&[1, 2, 3, 4]);
+        let b = set_from(&[4, 3, 2, 1]);
+        assert_eq!(olive_eq_typed(a, b, desc), 1);
+        crate::olive_free_any(a);
+    }
+
+    #[test]
+    fn bucket_candidates_keep_original_order() {
+        let (groups, unknown) = bucket_indices(
+            [Some(BucketKey::Raw(1)), None, Some(BucketKey::Raw(2))]
+                .into_iter(),
+        );
+        let candidates = candidate_indices(Some(BucketKey::Raw(1)), &groups, &unknown, 3);
+        assert_eq!(candidates, vec![0, 1]);
+        let all = candidate_indices(None, &groups, &unknown, 3);
+        assert_eq!(all, vec![0, 1, 2]);
+    }
 }
