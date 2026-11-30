@@ -16,8 +16,8 @@
 //! for `copy_typed`'s pointer-remap map, just keyed by the compared pair.
 
 use crate::format::{
-    D_ANY, D_BACKREF, D_BYTES, D_DICT, D_ENUM, D_LIST, D_NULLABLE, D_SET, D_STR, D_STRUCT,
-    D_STRUCT_SHARED, D_TUPLE, byte, skip,
+    D_ANY, D_BACKREF, D_BYTES, D_BOOL, D_ENUM, D_F32, D_FLOAT, D_INT, D_LIST, D_NULL, D_NULLABLE,
+    D_OBJ, D_SET, D_STR, D_STRUCT, D_STRUCT_SHARED, D_TUPLE, D_U64, byte, skip,
 };
 use rustc_hash::FxHashMap;
 use crate::slab::slot_is_live;
@@ -323,8 +323,10 @@ fn desc_bucket(word: i64, desc: *const u8, pos: usize) -> Option<BucketKey<'stat
                 let lo = unsafe { byte(desc, p + 1) } as usize;
                 p = (hi << 8) | lo;
             }
-            D_ANY | D_BYTES => return None,
-            _ => return Some(BucketKey::Raw(word)),
+            D_INT | D_FLOAT | D_BOOL | D_NULL | D_F32 | D_U64 | D_OBJ => {
+                return Some(BucketKey::Raw(word));
+            }
+            _ => return None,
         }
     }
     None
@@ -836,6 +838,17 @@ mod bucket_tests {
         let b = set_from(&[4, 3, 2, 1]);
         assert_eq!(olive_eq_typed(a, b, desc), 1);
         crate::olive_free_any(a);
+    }
+
+    #[test]
+    fn typed_aggregate_keys_stay_unknown() {
+        let tuple_desc = [crate::format::D_TUPLE, D_INT, D_INT];
+        assert!(desc_bucket(0, tuple_desc.as_ptr() as *const u8, 0).is_none());
+        let scalar_desc = [D_INT];
+        assert_eq!(
+            desc_bucket(0, scalar_desc.as_ptr() as *const u8, 0),
+            Some(BucketKey::Raw(0))
+        );
     }
 
     #[test]
