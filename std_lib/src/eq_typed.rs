@@ -361,6 +361,7 @@ impl Iterator for Merge<'_> {
     fn next(&mut self) -> Option<usize> {
         match (self.group.get(self.gi), self.unknown.get(self.ui)) {
             (Some(&g), Some(&u)) => {
+                debug_assert_ne!(g, u, "candidate group and unknown must be disjoint");
                 if g < u {
                     self.gi += 1;
                     Some(g)
@@ -933,5 +934,19 @@ mod bucket_tests {
         let merged: Vec<usize> =
             candidate_indices(Some(BucketKey::Raw(7)), &mixed_groups, &mixed_unknown, 3).collect();
         assert_eq!(merged, vec![0, 1, 2]);
+
+        let (dense_groups, dense_unknown) = bucket_indices(
+            [
+                None,
+                Some(BucketKey::Raw(9)),
+                None,
+                Some(BucketKey::Raw(9)),
+                None,
+            ]
+            .into_iter(),
+        );
+        let dense: Vec<usize> =
+            candidate_indices(Some(BucketKey::Raw(9)), &dense_groups, &dense_unknown, 5).collect();
+        assert_eq!(dense, vec![0, 1, 2, 3, 4]);
     }
 }
