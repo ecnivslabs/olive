@@ -189,16 +189,18 @@ pub(crate) fn char_str(byte: u8) -> i64 {
 }
 
 /// Whether a word points into the interned single-char table. These pointers
-/// are deliberately untagged (4-byte stride keeps bits 0-1 clear), so the
-/// magnitude heuristic reads them as scalars. For hashing and equality
-/// they are the one-character string they point at, and must classify as
+/// are deliberately untagged (eight-byte stride keeps all tag bits clear), so
+/// the magnitude heuristic reads them as scalars. Validate the raw word: a
+/// masked address alone accepts unaligned forgeries inside a table entry and
+/// aliases a different scalar to that character. For hashing and equality
+/// the word is the one-character string it points at, and must classify as
 /// `Str` or cross-representation lookups (`d[s[i]]` vs `d["a"]`) miss.
 pub(crate) fn is_interned_char(v: i64) -> bool {
+    if v & 7 != 0 {
+        return false;
+    }
     let base = CHAR_STRS.0.as_ptr() as i64;
-    let body = v & !(crate::string_slab::STR_TAG
-        | crate::string_slab::STR_HEAP
-        | crate::string_slab::STR_LITERAL);
-    body >= base && body < base + 2048
+    v >= base && v < base + 2048
 }
 
 #[unsafe(no_mangle)]
@@ -319,6 +321,17 @@ mod get_checked_tests {
         let c = char_str(b'a');
         assert_eq!(crate::olive_is_str(c), 1);
         assert_eq!(crate::olive_str_from_ptr(crate::olive_typeof_str(c)), "str");
+    }
+
+    #[test]
+    fn unaligned_words_are_not_interned_chars() {
+        let base = CHAR_STRS.0.as_ptr() as i64;
+        for offset in 1..8 {
+            assert!(!is_interned_char(base + offset));
+        }
+        assert!(is_interned_char(char_str(b'a')));
+        assert!(is_interned_char(base + 2040));
+        assert!(!is_interned_char(base + 2048));
     }
 
     #[test]
