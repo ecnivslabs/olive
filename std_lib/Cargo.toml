@@ -20,7 +20,7 @@ flate2 = "1"
 zstd = "0.13"
 aes-gcm = "0.10"
 argon2 = "0.5"
-rsa = "0.9"
+rsa = "0.10"
 libc = "0.2"
 tungstenite = { version = "0.23", features = ["native-tls"] }
 serde_yaml = "0.9"
